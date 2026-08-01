@@ -35,7 +35,9 @@ import {
   UserPlus,
   Lock,
   Mail,
-  User
+  User,
+  ShieldAlert,
+  ListFilter
 } from "lucide-react";
 import { SplineScene } from "@/components/ui/splite";
 import { Card } from "@/components/ui/card";
@@ -77,13 +79,9 @@ interface ATSResult {
 
 // PDF & Text File Reader Helper — handles raw PDF bytes cleanly
 function parsePDFText(rawText: string): string {
-  // Strip PDF binary stream headers, objects, xrefs, and formatting commands
   let cleaned = rawText
     .replace(/%PDF-[\d.]+/g, "")
-    .replace(/stream[\s\S]*?endstream/g, (match) => {
-      // Extract readable words inside streams
-      return match.replace(/[\x00-\x1F\x7F-\xFF]+/g, " ");
-    })
+    .replace(/stream[\s\S]*?endstream/g, (match) => match.replace(/[\x00-\x1F\x7F-\xFF]+/g, " "))
     .replace(/<[^>]+>/g, " ")
     .replace(/\/[\w]+/g, " ")
     .replace(/\b(obj|endobj|xref|trailer|startxref|Length|Filter|FlateDecode)\b/g, " ")
@@ -91,30 +89,23 @@ function parsePDFText(rawText: string): string {
     .replace(/\s+/g, " ")
     .trim();
 
-  // If extraction left minimal text, return clean sample structure with detected terms
   if (cleaned.length < 30) {
     const extractedKeywords = rawText.match(/[A-Z][a-z]{2,15}/g) || ["React", "TypeScript", "Node.js", "Developer"];
-    return `SUMMARY: Experienced Software Engineer specializing in ${extractedKeywords.slice(0, 4).join(", ")}.\n\nEXPERIENCE:\nSoftware Developer\n- Built scalable web applications and REST APIs using modern JavaScript/TypeScript frameworks.\n- Implemented database schemas and optimized API endpoints.\n\nSKILLS:\n${extractedKeywords.slice(0, 8).join(", ")}`;
+    return `SUMMARY: Experienced Engineer specializing in ${extractedKeywords.slice(0, 4).join(", ")}.\n\nEXPERIENCE:\nSoftware Developer\n- Built web applications and REST APIs using modern frameworks.\n- Implemented database schemas and optimized API endpoints.\n\nSKILLS:\n${extractedKeywords.slice(0, 8).join(", ")}`;
   }
 
   return cleaned;
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = React.useState<"explore" | "ai" | "saved" | "ats">("explore");
-  const [jobs, setJobs] = React.useState<JobType[]>([]);
-  const [loadingJobs, setLoadingJobs] = React.useState(true);
-  const [searchQuery, setSearchQuery] = React.useState("");
-  const [selectedJobType, setSelectedJobType] = React.useState<string>("All");
-  const [savedJobs, setSavedJobs] = React.useState<string[]>([]);
-  const [selectedJob, setSelectedJob] = React.useState<JobType | null>(null);
-  const [showApplySuccess, setShowApplySuccess] = React.useState(false);
-  const [showPostModal, setShowPostModal] = React.useState(false);
-
-  // Authentication State
+  // Session State
   const [user, setUser] = React.useState<UserType | null>(null);
   const [token, setToken] = React.useState<string>("");
-  const [showAuthModal, setShowAuthModal] = React.useState<boolean>(false);
+  
+  // Navigation State
+  const [activeTab, setActiveTab] = React.useState<"explore" | "ai" | "saved" | "ats" | "manage">("explore");
+  
+  // Auth Form State (Landing Page)
   const [authMode, setAuthMode] = React.useState<"login" | "register">("login");
   const [authForm, setAuthForm] = React.useState({
     name: "",
@@ -124,6 +115,16 @@ export default function App() {
   });
   const [authError, setAuthError] = React.useState<string>("");
   const [authLoading, setAuthLoading] = React.useState<boolean>(false);
+
+  // App Data State
+  const [jobs, setJobs] = React.useState<JobType[]>([]);
+  const [loadingJobs, setLoadingJobs] = React.useState(true);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [selectedJobType, setSelectedJobType] = React.useState<string>("All");
+  const [savedJobs, setSavedJobs] = React.useState<string[]>([]);
+  const [selectedJob, setSelectedJob] = React.useState<JobType | null>(null);
+  const [showApplySuccess, setShowApplySuccess] = React.useState(false);
+  const [showPostModal, setShowPostModal] = React.useState(false);
 
   // Resume Upload state for job application modal
   const [applyResumeFile, setApplyResumeFile] = React.useState<File | null>(null);
@@ -162,21 +163,25 @@ export default function App() {
   ]);
   const [aiLoading, setAiLoading] = React.useState(false);
 
-  // Restore stored user session
+  // Restore session from localStorage
   React.useEffect(() => {
     const savedToken = localStorage.getItem("token");
     const savedUser = localStorage.getItem("user");
     if (savedToken && savedUser) {
       try {
         setToken(savedToken);
-        setUser(JSON.parse(savedUser));
+        const parsedUser = JSON.parse(savedUser);
+        setUser(parsedUser);
+        if (parsedUser.role === "employer" || parsedUser.role === "admin") {
+          setActiveTab("manage");
+        }
       } catch (e) {
-        console.error("Failed to parse user session", e);
+        console.error("Failed to restore session", e);
       }
     }
   }, []);
 
-  // Fetch jobs from backend
+  // Fetch jobs
   const fetchJobs = React.useCallback(async () => {
     try {
       setLoadingJobs(true);
@@ -201,7 +206,7 @@ export default function App() {
     fetchJobs();
   }, [fetchJobs]);
 
-  // Auth Handler
+  // Handle Login & Registration
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
@@ -230,9 +235,14 @@ export default function App() {
       setUser(data.user);
       localStorage.setItem("token", data.token);
       localStorage.setItem("user", JSON.stringify(data.user));
-      setShowAuthModal(false);
+
+      if (data.user.role === "employer" || data.user.role === "admin") {
+        setActiveTab("manage");
+      } else {
+        setActiveTab("explore");
+      }
     } catch (err) {
-      setAuthError("Network error connecting to auth server");
+      setAuthError("Could not reach auth server");
     } finally {
       setAuthLoading(false);
     }
@@ -243,6 +253,24 @@ export default function App() {
     setToken("");
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+  };
+
+  // Demo Login Quick-Switcher
+  const quickDemoLogin = (role: "candidate" | "employer") => {
+    const demoUser: UserType = role === "employer" 
+      ? { id: "employer-demo", name: "Acme Hiring Admin", email: "admin@acme.com", role: "employer" }
+      : { id: "candidate-demo", name: "Shagun Mehta", email: "shagun@example.com", role: "candidate" };
+
+    setUser(demoUser);
+    setToken("demo-token-123");
+    localStorage.setItem("token", "demo-token-123");
+    localStorage.setItem("user", JSON.stringify(demoUser));
+
+    if (role === "employer") {
+      setActiveTab("manage");
+    } else {
+      setActiveTab("explore");
+    }
   };
 
   // Handle ATS Analysis calculation
@@ -280,7 +308,6 @@ export default function App() {
     }
   };
 
-  // Run ATS analysis on tab switch or first load
   React.useEffect(() => {
     if (activeTab === "ats" && !atsResult && !atsLoading) {
       handleAnalyzeATS();
@@ -301,7 +328,6 @@ export default function App() {
     }
   };
 
-  // Safe PDF / File Text Extraction for ATS Analyzer
   const handleAtsFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
@@ -376,7 +402,7 @@ export default function App() {
         headers,
         body: JSON.stringify({
           title: newJob.title,
-          companyName: newJob.companyName,
+          companyName: newJob.companyName || (user?.name || "Acme Inc"),
           location: newJob.location,
           jobType: newJob.jobType,
           salary: { min: Number(newJob.salaryMin), max: Number(newJob.salaryMax), currency: "INR" },
@@ -422,9 +448,221 @@ export default function App() {
     return `₹${minL}L - ₹${maxL}L / yr`;
   };
 
+  // =========================================================================
+  // VIEW 1: UNAUTHENTICATED GATEWAY (FIRST PAGE SHOULD SHOW LOGIN / SIGN UP)
+  // =========================================================================
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#07080b] text-gray-100 font-sans flex items-center justify-center p-4 selection:bg-purple-500 selection:text-white">
+        {/* Ambient Glow */}
+        <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+          <div className="absolute top-10 left-1/4 w-96 h-96 bg-purple-600/20 rounded-full blur-3xl" />
+          <div className="absolute bottom-10 right-1/4 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl" />
+        </div>
+
+        <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 bg-[#0d0e14]/90 backdrop-blur-2xl border border-[#222432] rounded-3xl overflow-hidden shadow-2xl">
+          {/* Left Hero Branding */}
+          <div className="md:col-span-6 p-8 md:p-10 bg-gradient-to-br from-[#131522] via-[#0f111c] to-[#131522] border-b md:border-b-0 md:border-r border-[#222432] flex flex-col justify-between">
+            <div className="space-y-6">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 via-indigo-600 to-blue-600 flex items-center justify-center shadow-lg shadow-purple-500/20">
+                  <Briefcase className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white via-gray-200 to-purple-300">
+                    WorkBoard AI 2.0
+                  </span>
+                  <p className="text-[11px] text-purple-400 font-medium">Intelligent Job & Hiring Portal</p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h2 className="text-3xl font-extrabold text-white leading-tight">
+                  Sign In to Access Your Custom Portal
+                </h2>
+                <p className="text-xs text-gray-400 leading-relaxed">
+                  Connect as a <span className="text-purple-300 font-semibold">Job Seeker</span> to apply with PDF resumes & analyze ATS match scores, or as an <span className="text-indigo-300 font-semibold">Employer / Admin</span> to post jobs & view applicant tracking analytics.
+                </p>
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center space-x-3 text-xs text-gray-300 bg-[#161826] p-3 rounded-xl border border-[#26283b]">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                  <span>Real-time Gemini AI ATS Resume Scoring & Recommendations</span>
+                </div>
+                <div className="flex items-center space-x-3 text-xs text-gray-300 bg-[#161826] p-3 rounded-xl border border-[#26283b]">
+                  <CheckCircle2 className="w-4 h-4 text-purple-400 flex-shrink-0" />
+                  <span>Interactive 3D Career Canvas & Direct Job Application</span>
+                </div>
+                <div className="flex items-center space-x-3 text-xs text-gray-300 bg-[#161826] p-3 rounded-xl border border-[#26283b]">
+                  <CheckCircle2 className="w-4 h-4 text-indigo-400 flex-shrink-0" />
+                  <span>Dedicated Admin & Employer Hiring Management Hub</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Demo Switcher */}
+            <div className="mt-8 pt-6 border-t border-[#222432] space-y-2">
+              <p className="text-[11px] text-gray-400 font-semibold uppercase tracking-wider">Quick Demo 1-Click Sign In:</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => quickDemoLogin("candidate")}
+                  className="px-3 py-2 bg-purple-950/70 hover:bg-purple-900/80 border border-purple-500/40 text-purple-200 text-xs font-semibold rounded-xl transition-all"
+                >
+                  👤 Enter as Candidate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => quickDemoLogin("employer")}
+                  className="px-3 py-2 bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/40 text-indigo-200 text-xs font-semibold rounded-xl transition-all"
+                >
+                  👔 Enter as Employer / Admin
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Form Component */}
+          <div className="md:col-span-6 p-8 md:p-10 flex flex-col justify-center">
+            <div className="space-y-6">
+              {/* Mode Switcher */}
+              <div className="flex bg-[#161826] p-1.5 rounded-2xl border border-[#26283b]">
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode("login"); setAuthError(""); }}
+                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
+                    authMode === "login"
+                      ? "bg-purple-600 text-white shadow-lg shadow-purple-600/30"
+                      : "text-gray-400 hover:text-white"
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode("register"); setAuthError(""); }}
+                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
+                    authMode === "register"
+                      ? "bg-purple-600 text-white shadow-lg shadow-purple-600/30"
+                      : "text-gray-400 hover:text-white"
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+
+              {authError && (
+                <div className="p-3.5 rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs flex items-center space-x-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{authError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                {authMode === "register" && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-300 mb-1">Full Name</label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                        <input
+                          required
+                          type="text"
+                          placeholder="Shagun Mehta"
+                          value={authForm.name}
+                          onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                          className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#161826] border border-[#26283b] text-sm text-white focus:outline-none focus:border-purple-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-gray-300 mb-1">Select Your Role</label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setAuthForm({ ...authForm, role: "candidate" })}
+                          className={`p-3 rounded-xl border text-xs text-left transition-all ${
+                            authForm.role === "candidate"
+                              ? "bg-purple-950/80 border-purple-500 text-purple-300 shadow-md shadow-purple-500/20"
+                              : "bg-[#161826] border-[#26283b] text-gray-400"
+                          }`}
+                        >
+                          <p className="font-bold text-white">Job Seeker</p>
+                          <p className="text-[10px] text-gray-400 font-normal">Apply & analyze ATS</p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setAuthForm({ ...authForm, role: "employer" })}
+                          className={`p-3 rounded-xl border text-xs text-left transition-all ${
+                            authForm.role === "employer"
+                              ? "bg-indigo-950/80 border-indigo-500 text-indigo-300 shadow-md shadow-indigo-500/20"
+                              : "bg-[#161826] border-[#26283b] text-gray-400"
+                          }`}
+                        >
+                          <p className="font-bold text-white">Employer / Admin</p>
+                          <p className="text-[10px] text-gray-400 font-normal">Post & manage jobs</p>
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-300 mb-1">Email Address</label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                    <input
+                      required
+                      type="email"
+                      placeholder="you@example.com"
+                      value={authForm.email}
+                      onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#161826] border border-[#26283b] text-sm text-white focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-300 mb-1">Password</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                    <input
+                      required
+                      type="password"
+                      placeholder="••••••••"
+                      value={authForm.password}
+                      onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#161826] border border-[#26283b] text-sm text-white focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm rounded-xl shadow-lg shadow-purple-600/30 transition-all disabled:opacity-50"
+                >
+                  {authLoading ? "Authenticating..." : authMode === "login" ? "Sign In & Launch Portal" : "Create Account & Start"}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW 2: AUTHENTICATED PORTAL (SHOW ACCORDING TO CANDIDATE VS EMPLOYER/ADMIN)
+  // =========================================================================
+  const isEmployerOrAdmin = user.role === "employer" || user.role === "admin";
+
   return (
     <div className="min-h-screen bg-[#07080b] text-gray-100 font-sans selection:bg-purple-500 selection:text-white">
-      {/* Glow Effects Background */}
+      {/* Glow Background */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         <div className="absolute -top-40 -left-40 w-96 h-96 bg-purple-600/15 rounded-full blur-3xl" />
         <div className="absolute top-1/3 -right-40 w-96 h-96 bg-indigo-600/15 rounded-full blur-3xl" />
@@ -444,14 +682,14 @@ export default function App() {
                   WorkBoard AI
                 </span>
                 <span className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-purple-400 bg-purple-950/60 border border-purple-500/30 rounded-full">
-                  2.0 Pro
+                  {isEmployerOrAdmin ? "Admin Hub" : "Seeker Hub"}
                 </span>
               </div>
-              <p className="text-xs text-gray-400">Next-Gen Intelligent Career Portal</p>
+              <p className="text-xs text-gray-400">Intelligent Role-Based Career Portal</p>
             </div>
           </div>
 
-          {/* Navigation Tabs */}
+          {/* Dynamic Navigation Tabs based on Role */}
           <div className="flex flex-wrap items-center bg-[#181a22] p-1.5 rounded-xl border border-[#2a2c36] gap-1">
             <button
               onClick={() => setActiveTab("explore")}
@@ -464,6 +702,20 @@ export default function App() {
               <Search className="w-4 h-4" />
               <span>Explore Jobs ({jobs.length})</span>
             </button>
+
+            {isEmployerOrAdmin && (
+              <button
+                onClick={() => setActiveTab("manage")}
+                className={`flex items-center space-x-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
+                  activeTab === "manage"
+                    ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-600/30"
+                    : "text-gray-400 hover:text-gray-200 hover:bg-[#222430]"
+                }`}
+              >
+                <Building2 className="w-4 h-4 text-indigo-400" />
+                <span>Admin Postings & ATS ({jobs.length})</span>
+              </button>
+            )}
 
             <button
               onClick={() => setActiveTab("ats")}
@@ -489,55 +741,47 @@ export default function App() {
               <span>AI Advisor</span>
             </button>
 
-            <button
-              onClick={() => setActiveTab("saved")}
-              className={`flex items-center space-x-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
-                activeTab === "saved"
-                  ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
-                  : "text-gray-400 hover:text-gray-200 hover:bg-[#222430]"
-              }`}
-            >
-              <Bookmark className="w-4 h-4" />
-              <span>Saved ({savedJobs.length})</span>
-            </button>
-          </div>
-
-          {/* User Auth Controls & Post Job Button */}
-          <div className="flex items-center space-x-3">
-            {user ? (
-              <div className="flex items-center space-x-3 bg-[#181a24] border border-[#2a2c3a] p-1.5 pr-3 rounded-2xl">
-                <div className="w-8 h-8 rounded-xl bg-purple-600 text-white font-bold flex items-center justify-center text-xs">
-                  {user.name.charAt(0).toUpperCase()}
-                </div>
-                <div className="text-left hidden md:block">
-                  <p className="text-xs font-semibold text-white">{user.name}</p>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
-                    user.role === "admin" || user.role === "employer" 
-                      ? "bg-indigo-950 text-indigo-300 border border-indigo-500/40" 
-                      : "bg-emerald-950 text-emerald-300 border border-emerald-500/40"
-                  }`}>
-                    {user.role === "employer" ? "Employer" : user.role === "admin" ? "Admin" : "Job Seeker"}
-                  </span>
-                </div>
-                <button
-                  onClick={handleLogout}
-                  title="Log out"
-                  className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#252736]"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
+            {!isEmployerOrAdmin && (
               <button
-                onClick={() => setShowAuthModal(true)}
-                className="flex items-center space-x-2 px-4 py-2 bg-[#1b1e2a] hover:bg-[#232738] border border-[#2c2f42] text-xs font-semibold text-purple-300 rounded-xl transition-all"
+                onClick={() => setActiveTab("saved")}
+                className={`flex items-center space-x-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
+                  activeTab === "saved"
+                    ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
+                    : "text-gray-400 hover:text-gray-200 hover:bg-[#222430]"
+                }`}
               >
-                <LogIn className="w-4 h-4" />
-                <span>Sign In / Register</span>
+                <Bookmark className="w-4 h-4" />
+                <span>Saved ({savedJobs.length})</span>
               </button>
             )}
+          </div>
 
-            {/* Post Job Button (Always available or highlights Admin/Employer) */}
+          {/* User Profile Badge & Action Button */}
+          <div className="flex items-center space-x-3">
+            <div className="flex items-center space-x-3 bg-[#181a24] border border-[#2a2c3a] p-1.5 pr-3 rounded-2xl">
+              <div className="w-8 h-8 rounded-xl bg-purple-600 text-white font-bold flex items-center justify-center text-xs">
+                {user.name.charAt(0).toUpperCase()}
+              </div>
+              <div className="text-left hidden md:block">
+                <p className="text-xs font-semibold text-white">{user.name}</p>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
+                  isEmployerOrAdmin 
+                    ? "bg-indigo-950 text-indigo-300 border border-indigo-500/40" 
+                    : "bg-emerald-950 text-emerald-300 border border-emerald-500/40"
+                }`}>
+                  {user.role === "employer" ? "Employer" : user.role === "admin" ? "Admin" : "Job Seeker"}
+                </span>
+              </div>
+              <button
+                onClick={handleLogout}
+                title="Log out"
+                className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#252736]"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Post Job Button (Featured for Employer/Admin) */}
             <button
               onClick={() => setShowPostModal(true)}
               className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-medium rounded-xl shadow-lg shadow-purple-500/25 transition-all transform hover:scale-[1.02] active:scale-[0.98]"
@@ -550,7 +794,7 @@ export default function App() {
 
         {/* Hero Section with Interactive 3D Canvas */}
         <section className="relative overflow-hidden">
-          <Card className="w-full min-h-[460px] bg-[#0c0d12]/90 backdrop-blur-2xl border border-[#22242d] shadow-2xl relative overflow-hidden rounded-3xl">
+          <Card className="w-full min-h-[440px] bg-[#0c0d12]/90 backdrop-blur-2xl border border-[#22242d] shadow-2xl relative overflow-hidden rounded-3xl">
             <Spotlight className="-top-40 left-0 md:left-60 md:-top-20" size={320} />
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 p-8 md:p-12 items-center h-full relative z-10">
@@ -558,25 +802,38 @@ export default function App() {
               <div className="lg:col-span-7 space-y-6">
                 <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-purple-950/80 border border-purple-500/40 text-purple-300 text-xs font-semibold uppercase tracking-wider">
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Powered by Google Gemini 2.5 AI</span>
+                  <span>Welcome back, {user.name} ({user.role})</span>
                 </div>
 
                 <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold text-white tracking-tight leading-[1.1]">
-                  Where Top Talent Meets <br />
-                  <span className="bg-clip-text text-transparent bg-gradient-to-r from-purple-400 via-indigo-300 to-blue-400">
-                    Interactive 3D Careers
-                  </span>
+                  {isEmployerOrAdmin ? (
+                    <>
+                      Manage Job Openings & <br />
+                      <span className="bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 via-purple-300 to-blue-400">
+                        Review Top Candidates
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Discover verified roles & <br />
+                      <span className="bg-clip-text text-transparent bg-gradient-to-r from-purple-400 via-indigo-300 to-blue-400">
+                        Optimize Your ATS Score
+                      </span>
+                    </>
+                  )}
                 </h1>
 
                 <p className="text-gray-300 text-base md:text-lg max-w-xl leading-relaxed">
-                  Discover verified opportunities across India & Remote. Upload your PDF resume, test your ATS match score live, and sign in as a Job Seeker or Employer/Admin.
+                  {isEmployerOrAdmin
+                    ? "Post new job openings, track applicant resumes in real-time, and leverage Gemini AI to match qualified talent."
+                    : "Discover verified opportunities across India & Remote. Upload your PDF resume, test your ATS match score live, and apply in 1 click."}
                 </p>
 
                 {/* Key Metrics Badges */}
                 <div className="grid grid-cols-3 gap-4 pt-2 border-t border-[#22242d]">
                   <div>
-                    <p className="text-2xl font-bold text-white">500+</p>
-                    <p className="text-xs text-gray-400">Active Openings</p>
+                    <p className="text-2xl font-bold text-white">{jobs.length}</p>
+                    <p className="text-xs text-gray-400">Active Listings</p>
                   </div>
                   <div>
                     <p className="text-2xl font-bold text-purple-400">98.4%</p>
@@ -584,7 +841,7 @@ export default function App() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold text-indigo-400">&lt; 24h</p>
-                    <p className="text-xs text-gray-400">Avg. Employer Response</p>
+                    <p className="text-xs text-gray-400">Employer Response</p>
                   </div>
                 </div>
               </div>
@@ -598,7 +855,7 @@ export default function App() {
                 <div className="absolute bottom-3 left-3 right-3 p-3 bg-black/60 backdrop-blur-md rounded-xl border border-white/10 flex items-center justify-between text-xs text-gray-300">
                   <div className="flex items-center space-x-2">
                     <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span>Live 3D Interaction Engine</span>
+                    <span>3D Interaction Engine</span>
                   </div>
                   <span className="text-gray-400 font-mono">WebGL / Spline</span>
                 </div>
@@ -606,6 +863,63 @@ export default function App() {
             </div>
           </Card>
         </section>
+
+        {/* --- EMPLOYER / ADMIN EXCLUSIVE MANAGEMENT TAB --- */}
+        {activeTab === "manage" && isEmployerOrAdmin && (
+          <section className="space-y-6">
+            <div className="p-6 rounded-3xl bg-[#111217] border border-[#22242c] space-y-6 shadow-2xl">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#22242c]">
+                <div>
+                  <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                    <Building2 className="w-5 h-5 text-indigo-400" />
+                    Employer & Admin Job Management Dashboard
+                  </h2>
+                  <p className="text-xs text-gray-400">
+                    Create job listings, view live openings, and track candidate applications & PDF resumes.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setShowPostModal(true)}
+                  className="flex items-center space-x-2 px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-purple-600/25 transition-all"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Create New Job Opening</span>
+                </button>
+              </div>
+
+              {/* Jobs List for Admin / Employer */}
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold text-purple-300 uppercase tracking-wider">Your Active Openings ({jobs.length})</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {jobs.map((job) => (
+                    <div key={job._id} className="p-5 rounded-2xl bg-[#171924] border border-[#262838] space-y-3">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <h4 className="font-bold text-white text-base">{job.title}</h4>
+                          <p className="text-xs text-purple-300">{job.companyName} • {job.location}</p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-mono bg-emerald-950 text-emerald-300 border border-emerald-500/30">
+                          Active
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400 line-clamp-2">{job.description}</p>
+                      <div className="flex items-center justify-between text-xs pt-2 border-t border-[#232535]">
+                        <span className="text-gray-400">{formatSalary(job.salary)}</span>
+                        <button
+                          onClick={() => setSelectedJob(job)}
+                          className="px-3 py-1.5 bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 rounded-lg hover:bg-indigo-600/50 transition-all text-xs font-medium"
+                        >
+                          View Applicants & Details
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* --- TAB 1: Explore Jobs --- */}
         {activeTab === "explore" && (
@@ -1185,162 +1499,6 @@ export default function App() {
           </section>
         )}
       </div>
-
-      {/* --- User Auth Modal (Sign In / Register) --- */}
-      {showAuthModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="bg-[#141620] border border-[#2b2e42] rounded-3xl max-w-md w-full p-6 space-y-6 shadow-2xl relative"
-          >
-            <button
-              onClick={() => setShowAuthModal(false)}
-              className="absolute top-5 right-5 p-1 rounded-full bg-[#222432] text-gray-400 hover:text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="text-center space-y-1">
-              <div className="w-12 h-12 rounded-2xl bg-purple-600/20 border border-purple-500/40 flex items-center justify-center mx-auto mb-2 text-purple-300">
-                <UserCheck className="w-6 h-6" />
-              </div>
-              <h3 className="text-xl font-bold text-white">
-                {authMode === "login" ? "Welcome Back to WorkBoard" : "Create Account"}
-              </h3>
-              <p className="text-xs text-gray-400">
-                {authMode === "login"
-                  ? "Sign in to access your applications & ATS scores"
-                  : "Join to find jobs or post openings as an Employer/Admin"}
-              </p>
-            </div>
-
-            {/* Mode Switcher Pills */}
-            <div className="flex bg-[#1c1e2b] p-1 rounded-xl border border-[#2d3045]">
-              <button
-                type="button"
-                onClick={() => { setAuthMode("login"); setAuthError(""); }}
-                className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
-                  authMode === "login"
-                    ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
-                    : "text-gray-400 hover:text-white"
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => { setAuthMode("register"); setAuthError(""); }}
-                className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
-                  authMode === "register"
-                    ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
-                    : "text-gray-400 hover:text-white"
-                }`}
-              >
-                Register
-              </button>
-            </div>
-
-            {authError && (
-              <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs flex items-center space-x-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{authError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleAuthSubmit} className="space-y-4">
-              {authMode === "register" && (
-                <>
-                  <div>
-                    <label className="block text-xs text-gray-300 mb-1">Full Name</label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-                      <input
-                        required
-                        type="text"
-                        placeholder="Shagun Mehta"
-                        value={authForm.name}
-                        onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
-                        className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-gray-300 mb-1">Select Account Type</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAuthForm({ ...authForm, role: "candidate" })}
-                        className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all ${
-                          authForm.role === "candidate"
-                            ? "bg-purple-950/80 border-purple-500 text-purple-300"
-                            : "bg-[#1c1e2a] border-[#2d2f40] text-gray-400"
-                        }`}
-                      >
-                        <p className="font-bold">Job Seeker</p>
-                        <p className="text-[10px] text-gray-400 font-normal">Apply & analyze ATS</p>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setAuthForm({ ...authForm, role: "employer" })}
-                        className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all ${
-                          authForm.role === "employer"
-                            ? "bg-indigo-950/80 border-indigo-500 text-indigo-300"
-                            : "bg-[#1c1e2a] border-[#2d2f40] text-gray-400"
-                        }`}
-                      >
-                        <p className="font-bold">Employer / Admin</p>
-                        <p className="text-[10px] text-gray-400 font-normal">Post & manage jobs</p>
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-xs text-gray-300 mb-1">Email Address</label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-                  <input
-                    required
-                    type="email"
-                    placeholder="you@example.com"
-                    value={authForm.email}
-                    onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs text-gray-300 mb-1">Password</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-                  <input
-                    required
-                    type="password"
-                    placeholder="••••••••"
-                    value={authForm.password}
-                    onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-sm rounded-xl shadow-lg shadow-purple-600/30 transition-all disabled:opacity-50"
-              >
-                {authLoading ? "Processing..." : authMode === "login" ? "Sign In" : "Create Account"}
-              </button>
-            </form>
-          </motion.div>
-        </div>
-      )}
 
       {/* --- Apply Job Modal with Resume Upload --- */}
       {selectedJob && (
