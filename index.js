@@ -19,10 +19,14 @@ const aiRoutes = require('./routes/aiRoutes');
 
 const app = express();
 
-// Make sure upload folders exist even on a fresh clone (they're empty so Git
-// won't track them).
+// Make sure upload folders exist safely even on Vercel's read-only environment
+const uploadDir = process.env.VERCEL ? path.join('/tmp', 'uploads') : path.join(__dirname, 'uploads');
 ['resumes', 'avatars', 'logos'].forEach((dir) => {
-  fs.mkdirSync(path.join(__dirname, 'uploads', dir), { recursive: true });
+  try {
+    fs.mkdirSync(path.join(uploadDir, dir), { recursive: true });
+  } catch (err) {
+    // Ignore read-only filesystem errors on serverless
+  }
 });
 
 // --- Middleware ---
@@ -32,7 +36,7 @@ app.use(express.urlencoded({ extended: true }));
 
 // --- Static frontend + uploaded files ---
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', express.static(uploadDir));
 
 // --- API routes ---
 app.use('/api/auth', authRoutes);
@@ -57,13 +61,23 @@ app.use((err, req, res, next) => {
 // Fallback: send index.html for any non-API, non-upload route.
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  const indexPath = path.join(__dirname, 'public', 'index.html');
+  if (fs.existsSync(indexPath)) {
+    res.sendFile(indexPath);
+  } else {
+    res.status(404).send('Not Found');
+  }
 });
 
 const PORT = process.env.PORT || 5000;
 
-connectDB().then(() => {
+connectDB();
+
+if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`Job Portal server running at http://localhost:${PORT}`);
+    console.log(`Server running on port ${PORT}`);
   });
-});
+}
+
+module.exports = app;
+

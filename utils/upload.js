@@ -8,19 +8,26 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
-const UPLOAD_ROOT = path.join(__dirname, '..', 'uploads');
+const UPLOAD_ROOT = process.env.VERCEL
+  ? path.join('/tmp', 'uploads')
+  : path.join(__dirname, '..', 'uploads');
 
 // Make sure the folders exist (Git won't track empty dirs, so this is
 // re-created automatically on server start too — see index.js).
 ['resumes', 'avatars', 'logos'].forEach((dir) => {
-  fs.mkdirSync(path.join(UPLOAD_ROOT, dir), { recursive: true });
+  try {
+    fs.mkdirSync(path.join(UPLOAD_ROOT, dir), { recursive: true });
+  } catch (err) {
+    // Ignore read-only filesystem errors on serverless environments
+  }
 });
 
 function storageFor(subfolder) {
   return multer.diskStorage({
     destination: (req, file, cb) => cb(null, path.join(UPLOAD_ROOT, subfolder)),
     filename: (req, file, cb) => {
-      const unique = `${req.user.id}-${Date.now()}${path.extname(file.originalname)}`;
+      const userId = req.user ? req.user.id : 'anon';
+      const unique = `${userId}-${Date.now()}${path.extname(file.originalname)}`;
       cb(null, unique);
     },
   });
@@ -56,3 +63,4 @@ module.exports = {
   avatarUpload: imageUpload('avatars'),
   logoUpload: imageUpload('logos'),
 };
+
