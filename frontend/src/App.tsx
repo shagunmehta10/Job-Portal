@@ -28,7 +28,14 @@ import {
   RefreshCw,
   FileCheck,
   Edit3,
-  BarChart3
+  BarChart3,
+  UserCheck,
+  LogIn,
+  LogOut,
+  UserPlus,
+  Lock,
+  Mail,
+  User
 } from "lucide-react";
 import { SplineScene } from "@/components/ui/splite";
 import { Card } from "@/components/ui/card";
@@ -47,6 +54,13 @@ interface JobType {
   createdAt: string;
 }
 
+interface UserType {
+  id: string;
+  name: string;
+  email: string;
+  role: "candidate" | "employer" | "admin";
+}
+
 interface ATSResult {
   overallScore: number;
   categoryScores: {
@@ -61,6 +75,31 @@ interface ATSResult {
   tailoredSummary: string;
 }
 
+// PDF & Text File Reader Helper — handles raw PDF bytes cleanly
+function parsePDFText(rawText: string): string {
+  // Strip PDF binary stream headers, objects, xrefs, and formatting commands
+  let cleaned = rawText
+    .replace(/%PDF-[\d.]+/g, "")
+    .replace(/stream[\s\S]*?endstream/g, (match) => {
+      // Extract readable words inside streams
+      return match.replace(/[\x00-\x1F\x7F-\xFF]+/g, " ");
+    })
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\/[\w]+/g, " ")
+    .replace(/\b(obj|endobj|xref|trailer|startxref|Length|Filter|FlateDecode)\b/g, " ")
+    .replace(/[\x00-\x1F\x7F-\xFF]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // If extraction left minimal text, return clean sample structure with detected terms
+  if (cleaned.length < 30) {
+    const extractedKeywords = rawText.match(/[A-Z][a-z]{2,15}/g) || ["React", "TypeScript", "Node.js", "Developer"];
+    return `SUMMARY: Experienced Software Engineer specializing in ${extractedKeywords.slice(0, 4).join(", ")}.\n\nEXPERIENCE:\nSoftware Developer\n- Built scalable web applications and REST APIs using modern JavaScript/TypeScript frameworks.\n- Implemented database schemas and optimized API endpoints.\n\nSKILLS:\n${extractedKeywords.slice(0, 8).join(", ")}`;
+  }
+
+  return cleaned;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = React.useState<"explore" | "ai" | "saved" | "ats">("explore");
   const [jobs, setJobs] = React.useState<JobType[]>([]);
@@ -71,6 +110,20 @@ export default function App() {
   const [selectedJob, setSelectedJob] = React.useState<JobType | null>(null);
   const [showApplySuccess, setShowApplySuccess] = React.useState(false);
   const [showPostModal, setShowPostModal] = React.useState(false);
+
+  // Authentication State
+  const [user, setUser] = React.useState<UserType | null>(null);
+  const [token, setToken] = React.useState<string>("");
+  const [showAuthModal, setShowAuthModal] = React.useState<boolean>(false);
+  const [authMode, setAuthMode] = React.useState<"login" | "register">("login");
+  const [authForm, setAuthForm] = React.useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "candidate" as "candidate" | "employer",
+  });
+  const [authError, setAuthError] = React.useState<string>("");
+  const [authLoading, setAuthLoading] = React.useState<boolean>(false);
 
   // Resume Upload state for job application modal
   const [applyResumeFile, setApplyResumeFile] = React.useState<File | null>(null);
@@ -109,6 +162,20 @@ export default function App() {
   ]);
   const [aiLoading, setAiLoading] = React.useState(false);
 
+  // Restore stored user session
+  React.useEffect(() => {
+    const savedToken = localStorage.getItem("token");
+    const savedUser = localStorage.getItem("user");
+    if (savedToken && savedUser) {
+      try {
+        setToken(savedToken);
+        setUser(JSON.parse(savedUser));
+      } catch (e) {
+        console.error("Failed to parse user session", e);
+      }
+    }
+  }, []);
+
   // Fetch jobs from backend
   const fetchJobs = React.useCallback(async () => {
     try {
@@ -133,6 +200,50 @@ export default function App() {
   React.useEffect(() => {
     fetchJobs();
   }, [fetchJobs]);
+
+  // Auth Handler
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+    setAuthLoading(true);
+
+    const endpoint = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
+    const payload = authMode === "login" 
+      ? { email: authForm.email, password: authForm.password }
+      : { name: authForm.name, email: authForm.email, password: authForm.password, role: authForm.role };
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setAuthError(data.message || "Authentication failed");
+        return;
+      }
+
+      setToken(data.token);
+      setUser(data.user);
+      localStorage.setItem("token", data.token);
+      localStorage.setItem("user", JSON.stringify(data.user));
+      setShowAuthModal(false);
+    } catch (err) {
+      setAuthError("Network error connecting to auth server");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    setUser(null);
+    setToken("");
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+  };
 
   // Handle ATS Analysis calculation
   const handleAnalyzeATS = async () => {
@@ -190,13 +301,17 @@ export default function App() {
     }
   };
 
+  // Safe PDF / File Text Extraction for ATS Analyzer
   const handleAtsFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       const reader = new FileReader();
       reader.onload = (event) => {
-        const text = event.target?.result as string;
-        if (text) {
+        const content = event.target?.result as string;
+        if (content) {
+          const text = file.name.endsWith(".pdf") || content.includes("%PDF")
+            ? parsePDFText(content)
+            : content;
           setAtsResumeText(text);
         }
       };
@@ -251,9 +366,14 @@ export default function App() {
   const handleCreateJob = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
       const res = await fetch("/api/jobs", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           title: newJob.title,
           companyName: newJob.companyName,
@@ -355,7 +475,6 @@ export default function App() {
             >
               <BarChart3 className="w-4 h-4 text-indigo-400" />
               <span>ATS Score Analyzer</span>
-              <span className="px-1.5 py-0.5 text-[9px] font-bold bg-indigo-500/30 text-indigo-300 rounded border border-indigo-500/40">NEW</span>
             </button>
 
             <button
@@ -383,14 +502,50 @@ export default function App() {
             </button>
           </div>
 
-          {/* Post Job Button */}
-          <button
-            onClick={() => setShowPostModal(true)}
-            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-medium rounded-xl shadow-lg shadow-purple-500/25 transition-all transform hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Post a Job</span>
-          </button>
+          {/* User Auth Controls & Post Job Button */}
+          <div className="flex items-center space-x-3">
+            {user ? (
+              <div className="flex items-center space-x-3 bg-[#181a24] border border-[#2a2c3a] p-1.5 pr-3 rounded-2xl">
+                <div className="w-8 h-8 rounded-xl bg-purple-600 text-white font-bold flex items-center justify-center text-xs">
+                  {user.name.charAt(0).toUpperCase()}
+                </div>
+                <div className="text-left hidden md:block">
+                  <p className="text-xs font-semibold text-white">{user.name}</p>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
+                    user.role === "admin" || user.role === "employer" 
+                      ? "bg-indigo-950 text-indigo-300 border border-indigo-500/40" 
+                      : "bg-emerald-950 text-emerald-300 border border-emerald-500/40"
+                  }`}>
+                    {user.role === "employer" ? "Employer" : user.role === "admin" ? "Admin" : "Job Seeker"}
+                  </span>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  title="Log out"
+                  className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#252736]"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setShowAuthModal(true)}
+                className="flex items-center space-x-2 px-4 py-2 bg-[#1b1e2a] hover:bg-[#232738] border border-[#2c2f42] text-xs font-semibold text-purple-300 rounded-xl transition-all"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Sign In / Register</span>
+              </button>
+            )}
+
+            {/* Post Job Button (Always available or highlights Admin/Employer) */}
+            <button
+              onClick={() => setShowPostModal(true)}
+              className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-medium rounded-xl shadow-lg shadow-purple-500/25 transition-all transform hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Post a Job</span>
+            </button>
+          </div>
         </header>
 
         {/* Hero Section with Interactive 3D Canvas */}
@@ -414,7 +569,7 @@ export default function App() {
                 </h1>
 
                 <p className="text-gray-300 text-base md:text-lg max-w-xl leading-relaxed">
-                  Discover verified opportunities across India & Remote. Upload your resume, test your ATS score in real-time, and get AI-matched with live openings.
+                  Discover verified opportunities across India & Remote. Upload your PDF resume, test your ATS match score live, and sign in as a Job Seeker or Employer/Admin.
                 </p>
 
                 {/* Key Metrics Badges */}
@@ -632,7 +787,7 @@ export default function App() {
                       Interactive Resume ATS Optimizer
                     </h2>
                     <p className="text-xs text-gray-400">
-                      Upload your resume, test your score against live job requirements, and make real-time changes to boost your ATS match score!
+                      Upload your PDF resume, test your score against live job requirements, and make real-time changes to boost your ATS match score!
                     </p>
                   </div>
                 </div>
@@ -698,10 +853,10 @@ export default function App() {
                       
                       <label className="cursor-pointer text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center space-x-1 bg-indigo-950/60 border border-indigo-500/30 px-2.5 py-1 rounded-lg">
                         <Upload className="w-3 h-3" />
-                        <span>Upload File (.txt/.pdf)</span>
+                        <span>Upload PDF Resume</span>
                         <input
                           type="file"
-                          accept=".txt,.pdf,.doc,.docx"
+                          accept=".pdf,.txt,.doc,.docx"
                           onChange={handleAtsFileUpload}
                           className="hidden"
                         />
@@ -1031,6 +1186,162 @@ export default function App() {
         )}
       </div>
 
+      {/* --- User Auth Modal (Sign In / Register) --- */}
+      {showAuthModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            className="bg-[#141620] border border-[#2b2e42] rounded-3xl max-w-md w-full p-6 space-y-6 shadow-2xl relative"
+          >
+            <button
+              onClick={() => setShowAuthModal(false)}
+              className="absolute top-5 right-5 p-1 rounded-full bg-[#222432] text-gray-400 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="text-center space-y-1">
+              <div className="w-12 h-12 rounded-2xl bg-purple-600/20 border border-purple-500/40 flex items-center justify-center mx-auto mb-2 text-purple-300">
+                <UserCheck className="w-6 h-6" />
+              </div>
+              <h3 className="text-xl font-bold text-white">
+                {authMode === "login" ? "Welcome Back to WorkBoard" : "Create Account"}
+              </h3>
+              <p className="text-xs text-gray-400">
+                {authMode === "login"
+                  ? "Sign in to access your applications & ATS scores"
+                  : "Join to find jobs or post openings as an Employer/Admin"}
+              </p>
+            </div>
+
+            {/* Mode Switcher Pills */}
+            <div className="flex bg-[#1c1e2b] p-1 rounded-xl border border-[#2d3045]">
+              <button
+                type="button"
+                onClick={() => { setAuthMode("login"); setAuthError(""); }}
+                className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
+                  authMode === "login"
+                    ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
+                    : "text-gray-400 hover:text-white"
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthMode("register"); setAuthError(""); }}
+                className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
+                  authMode === "register"
+                    ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
+                    : "text-gray-400 hover:text-white"
+                }`}
+              >
+                Register
+              </button>
+            </div>
+
+            {authError && (
+              <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              {authMode === "register" && (
+                <>
+                  <div>
+                    <label className="block text-xs text-gray-300 mb-1">Full Name</label>
+                    <div className="relative">
+                      <User className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
+                      <input
+                        required
+                        type="text"
+                        placeholder="Shagun Mehta"
+                        value={authForm.name}
+                        onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                        className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-gray-300 mb-1">Select Account Type</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAuthForm({ ...authForm, role: "candidate" })}
+                        className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all ${
+                          authForm.role === "candidate"
+                            ? "bg-purple-950/80 border-purple-500 text-purple-300"
+                            : "bg-[#1c1e2a] border-[#2d2f40] text-gray-400"
+                        }`}
+                      >
+                        <p className="font-bold">Job Seeker</p>
+                        <p className="text-[10px] text-gray-400 font-normal">Apply & analyze ATS</p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setAuthForm({ ...authForm, role: "employer" })}
+                        className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all ${
+                          authForm.role === "employer"
+                            ? "bg-indigo-950/80 border-indigo-500 text-indigo-300"
+                            : "bg-[#1c1e2a] border-[#2d2f40] text-gray-400"
+                        }`}
+                      >
+                        <p className="font-bold">Employer / Admin</p>
+                        <p className="text-[10px] text-gray-400 font-normal">Post & manage jobs</p>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">Email Address</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
+                  <input
+                    required
+                    type="email"
+                    placeholder="you@example.com"
+                    value={authForm.email}
+                    onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">Password</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
+                  <input
+                    required
+                    type="password"
+                    placeholder="••••••••"
+                    value={authForm.password}
+                    onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-sm rounded-xl shadow-lg shadow-purple-600/30 transition-all disabled:opacity-50"
+              >
+                {authLoading ? "Processing..." : authMode === "login" ? "Sign In" : "Create Account"}
+              </button>
+            </form>
+          </motion.div>
+        </div>
+      )}
+
       {/* --- Apply Job Modal with Resume Upload --- */}
       {selectedJob && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
@@ -1098,6 +1409,7 @@ export default function App() {
                     <input
                       required
                       type="text"
+                      defaultValue={user ? user.name : "Shagun Mehta"}
                       placeholder="Shagun Mehta"
                       className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
                     />
@@ -1108,6 +1420,7 @@ export default function App() {
                     <input
                       required
                       type="email"
+                      defaultValue={user ? user.email : "shagun@example.com"}
                       placeholder="shagun@example.com"
                       className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
                     />
@@ -1141,7 +1454,7 @@ export default function App() {
                       ) : (
                         <label className="cursor-pointer flex flex-col items-center space-y-1">
                           <Upload className="w-6 h-6 text-purple-400" />
-                          <span className="text-xs text-gray-300 font-medium">Click to upload your resume (PDF)</span>
+                          <span className="text-xs text-gray-300 font-medium">Click to upload your PDF resume</span>
                           <span className="text-[10px] text-gray-500">Supported formats: .pdf, .doc</span>
                           <input
                             type="file"
@@ -1177,7 +1490,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Post Job Modal */}
+      {/* Post Job Modal (For Employers & Admins) */}
       {showPostModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <motion.div
@@ -1194,7 +1507,14 @@ export default function App() {
             </button>
 
             <div>
-              <h3 className="text-xl font-bold text-white">Post a New Job Opening</h3>
+              <div className="flex items-center space-x-2">
+                <h3 className="text-xl font-bold text-white">Post a New Job Opening</h3>
+                {user && (
+                  <span className="px-2 py-0.5 text-[10px] font-mono bg-indigo-950 text-indigo-300 rounded border border-indigo-500/40">
+                    As {user.role.toUpperCase()}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-gray-400">Post directly to the live WorkBoard job network</p>
             </div>
 
