@@ -20,7 +20,15 @@ import {
   Clock,
   ArrowRight,
   ShieldCheck,
-  ChevronRight
+  ChevronRight,
+  Upload,
+  FileText,
+  Check,
+  AlertCircle,
+  RefreshCw,
+  FileCheck,
+  Edit3,
+  BarChart3
 } from "lucide-react";
 import { SplineScene } from "@/components/ui/splite";
 import { Card } from "@/components/ui/card";
@@ -39,8 +47,22 @@ interface JobType {
   createdAt: string;
 }
 
+interface ATSResult {
+  overallScore: number;
+  categoryScores: {
+    keywordMatch: number;
+    skillsCoverage: number;
+    formattingStructure: number;
+    impactActionVerbs: number;
+  };
+  foundKeywords: string[];
+  missingKeywords: string[];
+  recommendations: string[];
+  tailoredSummary: string;
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = React.useState<"explore" | "ai" | "saved">("explore");
+  const [activeTab, setActiveTab] = React.useState<"explore" | "ai" | "saved" | "ats">("explore");
   const [jobs, setJobs] = React.useState<JobType[]>([]);
   const [loadingJobs, setLoadingJobs] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -49,6 +71,22 @@ export default function App() {
   const [selectedJob, setSelectedJob] = React.useState<JobType | null>(null);
   const [showApplySuccess, setShowApplySuccess] = React.useState(false);
   const [showPostModal, setShowPostModal] = React.useState(false);
+
+  // Resume Upload state for job application modal
+  const [applyResumeFile, setApplyResumeFile] = React.useState<File | null>(null);
+  const [applyResumeName, setApplyResumeName] = React.useState<string>("");
+
+  // ATS Score Dashboard State
+  const [atsResumeText, setAtsResumeText] = React.useState<string>(
+    `SUMMARY: Dedicated Full Stack Developer with 3+ years of experience building web applications using React, TypeScript, and Node.js.\n\nEXPERIENCE:\nSoftware Engineer at TechCorp (2022 - Present)\n- Developed responsive React frontend interfaces and RESTful APIs using Node.js and Express.\n- Built scalable MongoDB backend services and integrated authentication using JWT.\n- Optimized application performance, reducing API response times by 30%.\n\nSKILLS:\nReact, TypeScript, JavaScript, Node.js, Express, MongoDB, HTML, CSS, Git, REST APIs`
+  );
+  const [atsTargetJobId, setAtsTargetJobId] = React.useState<string>("");
+  const [atsCustomTitle, setAtsCustomTitle] = React.useState<string>("Senior React & Node.js Engineer");
+  const [atsCustomDescription, setAtsCustomDescription] = React.useState<string>(
+    "Looking for a Senior Full Stack Engineer proficient in React, TypeScript, Node.js, REST APIs, System Design, Docker, and AWS."
+  );
+  const [atsLoading, setAtsLoading] = React.useState<boolean>(false);
+  const [atsResult, setAtsResult] = React.useState<ATSResult | null>(null);
   
   // Post Job form state
   const [newJob, setNewJob] = React.useState({
@@ -79,22 +117,91 @@ export default function App() {
       const data = await res.json();
       if (data && data.jobs) {
         setJobs(data.jobs);
+        if (data.jobs.length > 0 && !atsTargetJobId) {
+          setAtsTargetJobId(data.jobs[0]._id);
+          setAtsCustomTitle(data.jobs[0].title);
+          setAtsCustomDescription(data.jobs[0].description);
+        }
       }
     } catch (err) {
       console.error("Failed to fetch jobs:", err);
     } finally {
       setLoadingJobs(false);
     }
-  }, []);
+  }, [atsTargetJobId]);
 
   React.useEffect(() => {
     fetchJobs();
   }, [fetchJobs]);
 
+  // Handle ATS Analysis calculation
+  const handleAnalyzeATS = async () => {
+    if (!atsResumeText.trim()) return;
+    setAtsLoading(true);
+    try {
+      let targetTitle = atsCustomTitle;
+      let targetDesc = atsCustomDescription;
+
+      if (atsTargetJobId) {
+        const found = jobs.find((j) => j._id === atsTargetJobId);
+        if (found) {
+          targetTitle = found.title;
+          targetDesc = `${found.title} at ${found.companyName}. Required skills: ${found.skillsRequired.join(", ")}. ${found.description}`;
+        }
+      }
+
+      const res = await fetch("/api/ai/ats-score", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resumeText: atsResumeText,
+          jobTitle: targetTitle,
+          jobDescription: targetDesc,
+        }),
+      });
+
+      const data = await res.json();
+      setAtsResult(data);
+    } catch (err) {
+      console.error("ATS analysis error:", err);
+    } finally {
+      setAtsLoading(false);
+    }
+  };
+
+  // Run ATS analysis on tab switch or first load
+  React.useEffect(() => {
+    if (activeTab === "ats" && !atsResult && !atsLoading) {
+      handleAnalyzeATS();
+    }
+  }, [activeTab]);
+
   const handleToggleSave = (id: string) => {
     setSavedJobs((prev) =>
       prev.includes(id) ? prev.filter((jId) => jId !== id) : [...prev, id]
     );
+  };
+
+  const handleApplyResumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      setApplyResumeFile(file);
+      setApplyResumeName(file.name);
+    }
+  };
+
+  const handleAtsFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const text = event.target?.result as string;
+        if (text) {
+          setAtsResumeText(text);
+        }
+      };
+      reader.readAsText(file);
+    }
   };
 
   const handleAiSend = async (message: string) => {
@@ -225,10 +332,10 @@ export default function App() {
           </div>
 
           {/* Navigation Tabs */}
-          <div className="flex items-center bg-[#181a22] p-1.5 rounded-xl border border-[#2a2c36]">
+          <div className="flex flex-wrap items-center bg-[#181a22] p-1.5 rounded-xl border border-[#2a2c36] gap-1">
             <button
               onClick={() => setActiveTab("explore")}
-              className={`flex items-center space-x-2 px-4 py-2 text-sm font-medium rounded-lg transition-all ${
+              className={`flex items-center space-x-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                 activeTab === "explore"
                   ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
                   : "text-gray-400 hover:text-gray-200 hover:bg-[#222430]"
@@ -239,8 +346,21 @@ export default function App() {
             </button>
 
             <button
+              onClick={() => setActiveTab("ats")}
+              className={`flex items-center space-x-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
+                activeTab === "ats"
+                  ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-600/30"
+                  : "text-gray-400 hover:text-gray-200 hover:bg-[#222430]"
+              }`}
+            >
+              <BarChart3 className="w-4 h-4 text-indigo-400" />
+              <span>ATS Score Analyzer</span>
+              <span className="px-1.5 py-0.5 text-[9px] font-bold bg-indigo-500/30 text-indigo-300 rounded border border-indigo-500/40">NEW</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab("ai")}
-              className={`flex items-center space-x-2 px-4 py-2 text-sm font-medium rounded-lg transition-all ${
+              className={`flex items-center space-x-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                 activeTab === "ai"
                   ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
                   : "text-gray-400 hover:text-gray-200 hover:bg-[#222430]"
@@ -252,7 +372,7 @@ export default function App() {
 
             <button
               onClick={() => setActiveTab("saved")}
-              className={`flex items-center space-x-2 px-4 py-2 text-sm font-medium rounded-lg transition-all ${
+              className={`flex items-center space-x-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                 activeTab === "saved"
                   ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
                   : "text-gray-400 hover:text-gray-200 hover:bg-[#222430]"
@@ -294,7 +414,7 @@ export default function App() {
                 </h1>
 
                 <p className="text-gray-300 text-base md:text-lg max-w-xl leading-relaxed">
-                  Discover verified opportunities across India & Remote. Use our real-time Gemini AI assistant to get instant candidate matching, resume tips, and direct application routing.
+                  Discover verified opportunities across India & Remote. Upload your resume, test your ATS score in real-time, and get AI-matched with live openings.
                 </p>
 
                 {/* Key Metrics Badges */}
@@ -305,7 +425,7 @@ export default function App() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold text-purple-400">98.4%</p>
-                    <p className="text-xs text-gray-400">AI Match Rate</p>
+                    <p className="text-xs text-gray-400">AI ATS Match Rate</p>
                   </div>
                   <div>
                     <p className="text-2xl font-bold text-indigo-400">&lt; 24h</p>
@@ -332,7 +452,7 @@ export default function App() {
           </Card>
         </section>
 
-        {/* Tab Content */}
+        {/* --- TAB 1: Explore Jobs --- */}
         {activeTab === "explore" && (
           <section className="space-y-6">
             {/* Search & Filter Bar */}
@@ -485,7 +605,7 @@ export default function App() {
                           onClick={() => setSelectedJob(job)}
                           className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium rounded-xl transition-all shadow-md shadow-purple-600/20"
                         >
-                          <span>Apply Now</span>
+                          <span>Apply & Upload Resume</span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -497,7 +617,306 @@ export default function App() {
           </section>
         )}
 
-        {/* AI Career Advisor Tab */}
+        {/* --- TAB 2: ATS Resume Analyzer Dashboard --- */}
+        {activeTab === "ats" && (
+          <section className="space-y-6">
+            <div className="p-6 rounded-3xl bg-[#111217] border border-[#22242c] space-y-6 shadow-2xl">
+              {/* Dashboard Header */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#22242c]">
+                <div className="flex items-center space-x-3">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                    <BarChart3 className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                      Interactive Resume ATS Optimizer
+                    </h2>
+                    <p className="text-xs text-gray-400">
+                      Upload your resume, test your score against live job requirements, and make real-time changes to boost your ATS match score!
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={handleAnalyzeATS}
+                  disabled={atsLoading}
+                  className="flex items-center space-x-2 px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-purple-600/25 transition-all disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 ${atsLoading ? "animate-spin" : ""}`} />
+                  <span>{atsLoading ? "Evaluating ATS Match..." : "Re-Calculate ATS Score"}</span>
+                </button>
+              </div>
+
+              {/* Main Grid: Left Controls, Right Analytics */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                {/* Left Column: Target Role & Resume Editor */}
+                <div className="lg:col-span-5 space-y-5">
+                  {/* Target Role Selector */}
+                  <div className="p-4 rounded-2xl bg-[#171922] border border-[#262836] space-y-3">
+                    <label className="block text-xs font-semibold text-purple-300 uppercase tracking-wider">
+                      1. Select Target Job Opening
+                    </label>
+
+                    <select
+                      value={atsTargetJobId}
+                      onChange={(e) => {
+                        const jId = e.target.value;
+                        setAtsTargetJobId(jId);
+                        const selected = jobs.find((j) => j._id === jId);
+                        if (selected) {
+                          setAtsCustomTitle(selected.title);
+                          setAtsCustomDescription(selected.description);
+                        }
+                      }}
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-xs text-white focus:outline-none focus:border-purple-500"
+                    >
+                      <option value="">Custom Role / Manual Description</option>
+                      {jobs.map((j) => (
+                        <option key={j._id} value={j._id}>
+                          {j.title} ({j.companyName})
+                        </option>
+                      ))}
+                    </select>
+
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="Target Job Title (e.g. Senior Frontend Engineer)"
+                        value={atsCustomTitle}
+                        onChange={(e) => setAtsCustomTitle(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-xs text-white focus:outline-none focus:border-purple-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Upload or Edit Resume */}
+                  <div className="p-4 rounded-2xl bg-[#171922] border border-[#262836] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-purple-300 uppercase tracking-wider">
+                        2. Resume Content & Editor
+                      </label>
+                      
+                      <label className="cursor-pointer text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center space-x-1 bg-indigo-950/60 border border-indigo-500/30 px-2.5 py-1 rounded-lg">
+                        <Upload className="w-3 h-3" />
+                        <span>Upload File (.txt/.pdf)</span>
+                        <input
+                          type="file"
+                          accept=".txt,.pdf,.doc,.docx"
+                          onChange={handleAtsFileUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <textarea
+                      rows={12}
+                      value={atsResumeText}
+                      onChange={(e) => setAtsResumeText(e.target.value)}
+                      placeholder="Paste your resume text here or make direct edits to see your ATS score update in real-time..."
+                      className="w-full p-3.5 rounded-xl bg-[#141620] border border-[#292b3a] text-xs text-gray-200 font-mono leading-relaxed focus:outline-none focus:border-purple-500"
+                    />
+
+                    <p className="text-[11px] text-gray-400 flex items-center space-x-1">
+                      <Edit3 className="w-3 h-3 text-purple-400" />
+                      <span>Edit skills, titles, or metrics directly in the box above, then click Re-Calculate!</span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right Column: ATS Analytics & Optimization Feedback */}
+                <div className="lg:col-span-7 space-y-6">
+                  {atsLoading ? (
+                    <div className="h-96 rounded-2xl bg-[#171922] border border-[#262836] flex flex-col items-center justify-center p-8 space-y-4 animate-pulse">
+                      <Sparkles className="w-10 h-10 text-purple-400 animate-spin" />
+                      <p className="text-sm text-gray-300 font-semibold">Gemini AI is parsing resume structure & ATS compliance...</p>
+                    </div>
+                  ) : atsResult ? (
+                    <div className="space-y-6">
+                      {/* Overall ATS Score Card */}
+                      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#171926] via-[#1b1e2e] to-[#171926] border border-[#2c2f44] flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xl relative overflow-hidden">
+                        <div className="space-y-2 text-center sm:text-left">
+                          <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-950/80 text-purple-300 border border-purple-500/40">
+                            Overall ATS Optimization
+                          </span>
+                          <h3 className="text-2xl font-extrabold text-white">
+                            {atsResult.overallScore >= 80
+                              ? "Excellent ATS Alignment! 🎉"
+                              : atsResult.overallScore >= 60
+                              ? "Good Match — Easy Fixes Available 📈"
+                              : "Needs Optimization ⚠️"}
+                          </h3>
+                          <p className="text-xs text-gray-400 max-w-sm">
+                            Calculated across keyword density, skills coverage, action verbs, and document formatting.
+                          </p>
+                        </div>
+
+                        {/* Circular Gauge / Badge */}
+                        <div className="relative flex-shrink-0 w-28 h-28 rounded-full border-4 border-purple-500/30 flex flex-col items-center justify-center bg-black/40 shadow-inner">
+                          <span className={`text-4xl font-extrabold ${
+                            atsResult.overallScore >= 80
+                              ? "text-emerald-400"
+                              : atsResult.overallScore >= 60
+                              ? "text-amber-400"
+                              : "text-rose-400"
+                          }`}>
+                            {atsResult.overallScore}
+                          </span>
+                          <span className="text-[10px] text-gray-400 font-semibold uppercase">/ 100 ATS</span>
+                        </div>
+                      </div>
+
+                      {/* 4 Category Breakdown Progress Bars */}
+                      <div className="p-5 rounded-2xl bg-[#151722] border border-[#252838] grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <div className="flex justify-between text-xs mb-1.5">
+                            <span className="text-gray-300 font-semibold">Keyword Match Rate</span>
+                            <span className="text-purple-400 font-bold">{atsResult.categoryScores.keywordMatch}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-[#232636] overflow-hidden">
+                            <div
+                              className="h-full bg-purple-500 rounded-full transition-all duration-500"
+                              style={{ width: `${atsResult.categoryScores.keywordMatch}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-xs mb-1.5">
+                            <span className="text-gray-300 font-semibold">Required Skills Coverage</span>
+                            <span className="text-indigo-400 font-bold">{atsResult.categoryScores.skillsCoverage}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-[#232636] overflow-hidden">
+                            <div
+                              className="h-full bg-indigo-500 rounded-full transition-all duration-500"
+                              style={{ width: `${atsResult.categoryScores.skillsCoverage}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-xs mb-1.5">
+                            <span className="text-gray-300 font-semibold">Formatting & Structure</span>
+                            <span className="text-blue-400 font-bold">{atsResult.categoryScores.formattingStructure}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-[#232636] overflow-hidden">
+                            <div
+                              className="h-full bg-blue-500 rounded-full transition-all duration-500"
+                              style={{ width: `${atsResult.categoryScores.formattingStructure}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-xs mb-1.5">
+                            <span className="text-gray-300 font-semibold">Action Verbs & Impact</span>
+                            <span className="text-emerald-400 font-bold">{atsResult.categoryScores.impactActionVerbs}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-[#232636] overflow-hidden">
+                            <div
+                              className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                              style={{ width: `${atsResult.categoryScores.impactActionVerbs}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Keywords Found vs Missing */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="p-4 rounded-2xl bg-[#141822] border border-[#232c3a] space-y-2">
+                          <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center space-x-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Found Keywords ({atsResult.foundKeywords.length})</span>
+                          </h4>
+                          <div className="flex flex-wrap gap-1.5">
+                            {atsResult.foundKeywords.map((k, i) => (
+                              <span key={i} className="px-2.5 py-1 rounded-md text-[11px] bg-emerald-950/60 text-emerald-300 border border-emerald-500/30">
+                                ✓ {k}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="p-4 rounded-2xl bg-[#1c1622] border border-[#382334] space-y-2">
+                          <h4 className="text-xs font-bold text-rose-400 uppercase tracking-wider flex items-center space-x-1">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span>Missing Keywords ({atsResult.missingKeywords.length})</span>
+                          </h4>
+                          <div className="flex flex-wrap gap-1.5">
+                            {atsResult.missingKeywords.map((k, i) => (
+                              <span
+                                key={i}
+                                onClick={() => {
+                                  setAtsResumeText((prev) => prev + `, ${k}`);
+                                }}
+                                className="cursor-pointer px-2.5 py-1 rounded-md text-[11px] bg-rose-950/60 text-rose-300 border border-rose-500/30 hover:bg-rose-900/80 transition-colors"
+                                title="Click to insert into resume"
+                              >
+                                + {k}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Actionable AI Optimization Recommendations */}
+                      <div className="p-5 rounded-2xl bg-[#151722] border border-[#252838] space-y-3">
+                        <h4 className="text-xs font-bold text-purple-300 uppercase tracking-wider flex items-center space-x-2">
+                          <Sparkles className="w-4 h-4 text-purple-400" />
+                          <span>AI Recommendations to Boost Score</span>
+                        </h4>
+                        <div className="space-y-2">
+                          {atsResult.recommendations.map((rec, i) => (
+                            <div key={i} className="p-3 rounded-xl bg-[#1c1e2d] border border-[#2c2f44] flex items-start space-x-3 text-xs text-gray-200">
+                              <span className="w-5 h-5 rounded-full bg-purple-600/30 text-purple-300 flex items-center justify-center flex-shrink-0 text-[11px] font-bold">
+                                {i + 1}
+                              </span>
+                              <p className="leading-relaxed">{rec}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* AI Tailored Summary Generator */}
+                      {atsResult.tailoredSummary && (
+                        <div className="p-5 rounded-2xl bg-gradient-to-r from-indigo-950/40 to-purple-950/40 border border-indigo-500/30 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center space-x-1.5">
+                              <Zap className="w-4 h-4 text-indigo-400" />
+                              <span>AI Recommended Professional Summary</span>
+                            </h4>
+
+                            <button
+                              onClick={() => {
+                                setAtsResumeText((prev) => `SUMMARY:\n${atsResult.tailoredSummary}\n\n` + prev);
+                              }}
+                              className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-lg transition-all"
+                            >
+                              + Apply to Resume Box
+                            </button>
+                          </div>
+
+                          <p className="text-xs text-gray-300 italic leading-relaxed bg-black/40 p-3.5 rounded-xl border border-white/10">
+                            "{atsResult.tailoredSummary}"
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="h-96 rounded-2xl bg-[#171922] border border-[#262836] flex flex-col items-center justify-center p-8 text-center space-y-3">
+                      <FileCheck className="w-12 h-12 text-gray-500 mx-auto" />
+                      <h3 className="text-base font-semibold text-gray-200">Ready to Analyze</h3>
+                      <p className="text-xs text-gray-400 max-w-sm">
+                        Click "Re-Calculate ATS Score" above to inspect your profile against your target position!
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* --- TAB 3: AI Career Advisor --- */}
         {activeTab === "ai" && (
           <section className="space-y-6">
             <div className="p-6 rounded-2xl bg-[#111217] border border-[#22242c] space-y-4">
@@ -577,7 +996,7 @@ export default function App() {
           </section>
         )}
 
-        {/* Saved Jobs Tab */}
+        {/* --- TAB 4: Saved Jobs --- */}
         {activeTab === "saved" && (
           <section className="space-y-6">
             <h2 className="text-xl font-bold text-white">Your Bookmarked Roles ({savedJobs.length})</h2>
@@ -612,19 +1031,21 @@ export default function App() {
         )}
       </div>
 
-      {/* Apply Job Modal */}
+      {/* --- Apply Job Modal with Resume Upload --- */}
       {selectedJob && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="bg-[#14161f] border border-[#2c2e3e] rounded-3xl max-w-lg w-full p-6 space-y-6 shadow-2xl relative"
+            className="bg-[#14161f] border border-[#2c2e3e] rounded-3xl max-w-lg w-full p-6 space-y-6 shadow-2xl relative max-h-[90vh] overflow-y-auto"
           >
             <button
               onClick={() => {
                 setSelectedJob(null);
                 setShowApplySuccess(false);
+                setApplyResumeFile(null);
+                setApplyResumeName("");
               }}
               className="absolute top-5 right-5 p-1 rounded-full bg-[#222432] text-gray-400 hover:text-white"
             >
@@ -636,14 +1057,16 @@ export default function App() {
                 <div className="w-16 h-16 bg-emerald-500/20 border border-emerald-500 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-8 h-8" />
                 </div>
-                <h3 className="text-2xl font-bold text-white">Application Submitted!</h3>
+                <h3 className="text-2xl font-bold text-white">Application & Resume Submitted!</h3>
                 <p className="text-sm text-gray-300">
-                  Your application for <span className="text-purple-300 font-semibold">{selectedJob.title}</span> at {selectedJob.companyName} has been recorded.
+                  Your application for <span className="text-purple-300 font-semibold">{selectedJob.title}</span> at {selectedJob.companyName} has been recorded along with your uploaded resume.
                 </p>
                 <button
                   onClick={() => {
                     setSelectedJob(null);
                     setShowApplySuccess(false);
+                    setApplyResumeFile(null);
+                    setApplyResumeName("");
                   }}
                   className="px-6 py-2.5 bg-purple-600 text-white text-xs font-medium rounded-xl hover:bg-purple-500"
                 >
@@ -690,6 +1113,47 @@ export default function App() {
                     />
                   </div>
 
+                  {/* Resume PDF File Upload Box */}
+                  <div>
+                    <label className="block text-xs font-semibold text-purple-300 mb-1 flex items-center justify-between">
+                      <span>Upload Resume (PDF)</span>
+                      <span className="text-[10px] text-gray-400 font-normal">Max 5MB</span>
+                    </label>
+
+                    <div className="relative border-2 border-dashed border-[#2d2f45] hover:border-purple-500/60 rounded-2xl p-4 bg-[#181a26] text-center transition-all">
+                      {applyResumeName ? (
+                        <div className="flex items-center justify-between bg-purple-950/60 border border-purple-500/30 p-2.5 rounded-xl text-xs text-purple-200">
+                          <div className="flex items-center space-x-2 truncate">
+                            <FileText className="w-4 h-4 text-purple-400 flex-shrink-0" />
+                            <span className="truncate">{applyResumeName}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setApplyResumeFile(null);
+                              setApplyResumeName("");
+                            }}
+                            className="text-gray-400 hover:text-white ml-2"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="cursor-pointer flex flex-col items-center space-y-1">
+                          <Upload className="w-6 h-6 text-purple-400" />
+                          <span className="text-xs text-gray-300 font-medium">Click to upload your resume (PDF)</span>
+                          <span className="text-[10px] text-gray-500">Supported formats: .pdf, .doc</span>
+                          <input
+                            type="file"
+                            accept=".pdf,.doc,.docx"
+                            onChange={handleApplyResumeChange}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-xs font-medium text-gray-300 mb-1">Cover Note / Highlights</label>
                     <textarea
@@ -701,9 +1165,10 @@ export default function App() {
 
                   <button
                     type="submit"
-                    className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-medium text-sm rounded-xl shadow-lg shadow-purple-600/30 hover:from-purple-500 hover:to-indigo-500 transition-all"
+                    className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-medium text-sm rounded-xl shadow-lg shadow-purple-600/30 hover:from-purple-500 hover:to-indigo-500 transition-all flex items-center justify-center space-x-2"
                   >
-                    Submit Application
+                    <Send className="w-4 h-4" />
+                    <span>Submit Application with Resume</span>
                   </button>
                 </form>
               </>

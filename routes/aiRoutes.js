@@ -226,4 +226,130 @@ router.post('/chat', async (req, res) => {
   }
 });
 
+// Local Intelligent ATS Analyzer
+function localATSAnalyzer(resumeText = '', jobTitle = '', jobDescription = '') {
+  const textLower = resumeText.toLowerCase();
+  const targetText = `${jobTitle} ${jobDescription}`.toLowerCase();
+
+  const commonKeywords = [
+    'react', 'typescript', 'javascript', 'node.js', 'node', 'express', 'python', 'java',
+    'sql', 'mongodb', 'postgresql', 'aws', 'docker', 'kubernetes', 'git', 'rest api',
+    'graphql', 'tailwind', 'html', 'css', 'redux', 'next.js', 'ci/cd', 'agile',
+    'system design', 'microservices', 'unit testing', 'leadership', 'communication'
+  ];
+
+  const targetKeywords = commonKeywords.filter(k => targetText.includes(k));
+  const foundKeywords = targetKeywords.filter(k => textLower.includes(k));
+  const missingKeywords = targetKeywords.filter(k => !textLower.includes(k));
+
+  if (targetKeywords.length === 0) {
+    commonKeywords.slice(0, 10).forEach(k => {
+      if (textLower.includes(k)) foundKeywords.push(k);
+      else missingKeywords.push(k);
+    });
+  }
+
+  const actionVerbs = ['developed', 'built', 'implemented', 'designed', 'optimized', 'managed', 'created', 'led', 'architected', 'enhanced', 'integrated', 'scaled'];
+  const foundVerbs = actionVerbs.filter(v => textLower.includes(v));
+
+  const sections = ['experience', 'education', 'skills', 'projects', 'summary'];
+  const foundSections = sections.filter(s => textLower.includes(s));
+
+  const keywordMatch = Math.min(100, Math.round((foundKeywords.length / Math.max(1, targetKeywords.length || 8)) * 100) + 30);
+  const skillsCoverage = Math.min(100, Math.round((foundKeywords.length / Math.max(1, (foundKeywords.length + missingKeywords.length))) * 100));
+  const formattingStructure = Math.min(100, Math.round((foundSections.length / sections.length) * 100) + 20);
+  const impactActionVerbs = Math.min(100, Math.round((foundVerbs.length / 5) * 100) + 30);
+
+  const overallScore = Math.min(98, Math.round(
+    (keywordMatch * 0.35) + (skillsCoverage * 0.30) + (formattingStructure * 0.15) + (impactActionVerbs * 0.20)
+  ));
+
+  const recommendations = [];
+  if (missingKeywords.length > 0) {
+    recommendations.push(`Add key missing industry terms: ${missingKeywords.slice(0, 5).join(', ')}.`);
+  }
+  if (foundVerbs.length < 3) {
+    recommendations.push('Incorporate strong action verbs like "built", "implemented", "optimized", and "architected".');
+  }
+  if (foundSections.length < 4) {
+    recommendations.push('Ensure your resume contains clear headings for Experience, Education, Skills, and Projects.');
+  }
+  if (!/\d+%|\$\d+|\d+x|\d+ users/i.test(resumeText)) {
+    recommendations.push('Add quantifiable metrics to your project achievements (e.g. "Reduced load time by 40%").');
+  }
+  if (recommendations.length === 0) {
+    recommendations.push('Your resume is well-structured! Consider tailoring your summary to closely reflect the job title.');
+  }
+
+  const cleanTitle = jobTitle.trim() || 'Software Engineer';
+  const tailoredSummary = `Results-driven ${cleanTitle} proficient in ${foundKeywords.slice(0, 4).join(', ') || 'modern software engineering'}. Experienced in designing scalable web solutions, optimizing code performance, and driving cross-functional project success.`;
+
+  return {
+    overallScore,
+    categoryScores: {
+      keywordMatch,
+      skillsCoverage,
+      formattingStructure,
+      impactActionVerbs,
+    },
+    foundKeywords: [...new Set(foundKeywords)],
+    missingKeywords: [...new Set(missingKeywords)],
+    recommendations,
+    tailoredSummary,
+  };
+}
+
+// @route POST /api/ai/ats-score
+router.post('/ats-score', async (req, res) => {
+  const { resumeText = '', jobTitle = '', jobDescription = '' } = req.body;
+  if (!resumeText.trim()) {
+    return res.status(400).json({ message: 'resumeText is required for ATS scoring' });
+  }
+
+  const fallbackResult = localATSAnalyzer(resumeText, jobTitle, jobDescription);
+  const aiInfo = getClient();
+
+  if (!aiInfo) {
+    return res.json(fallbackResult);
+  }
+
+  try {
+    if (aiInfo.provider === 'gemini') {
+      const model = aiInfo.sdk.getGenerativeModel({ model: 'gemini-2.5-flash' });
+      const prompt = `Analyze this resume against the target job role. Return ONLY a valid JSON object matching this structure:
+{
+  "overallScore": number (0-100),
+  "categoryScores": {
+    "keywordMatch": number (0-100),
+    "skillsCoverage": number (0-100),
+    "formattingStructure": number (0-100),
+    "impactActionVerbs": number (0-100)
+  },
+  "foundKeywords": [array of string keywords found],
+  "missingKeywords": [array of string keywords missing],
+  "recommendations": [array of string actionable advice],
+  "tailoredSummary": string (a 2-sentence optimized professional summary)
+}
+
+Target Job Title: ${jobTitle || 'Software Engineer'}
+Target Job Description: ${jobDescription || 'Standard software engineering role'}
+Resume Content:
+${resumeText}`;
+
+      const result = await model.generateContent(prompt);
+      const rawText = result.response.text();
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        return res.json(parsed);
+      }
+    }
+  } catch (err) {
+    console.warn('Gemini ATS scoring fallback to local analyzer:', err.message);
+  }
+
+  return res.json(fallbackResult);
+});
+
 module.exports = router;
+
