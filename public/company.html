@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WorkBoard — Company Profile</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Inter', sans-serif; background:#EEE8DC; }
+  .display { font-family: 'Fraunces', serif; }
+  .mono { font-family: 'IBM Plex Mono', monospace; }
+</style>
+</head>
+<body class="min-h-screen">
+  <header class="bg-[#1B2A4A] text-[#EEE8DC] px-6 md:px-10 py-5">
+    <a href="/index.html" class="display text-2xl">WorkBoard</a>
+  </header>
+
+  <main class="max-w-3xl mx-auto p-6 md:p-10">
+    <div id="company-header" class="flex items-center gap-5 mb-8">
+      <p class="mono text-sm text-[#1B2A4A]/50">Loading company…</p>
+    </div>
+    <h2 class="display text-2xl text-[#1B2A4A] mb-4">Open roles</h2>
+    <div id="company-jobs" class="space-y-4"></div>
+  </main>
+
+<script>
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const employerId = params.get('id');
+
+  async function loadCompany() {
+    const header = document.getElementById('company-header');
+    const jobsEl = document.getElementById('company-jobs');
+
+    if (!employerId) {
+      header.innerHTML = '<p class="text-sm text-red-700">No company specified.</p>';
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/users/company/' + employerId);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+
+      header.innerHTML =
+        (data.companyLogo ? '<img src="' + data.companyLogo + '" class="w-16 h-16 object-cover rounded-sm border border-[#1B2A4A]/10" />' : '') +
+        '<div>' +
+          '<h1 class="display text-3xl text-[#1B2A4A]">' + escapeHtml(data.companyName) + '</h1>' +
+          (data.website ? '<a class="mono text-xs underline text-[#1B2A4A]/60" href="' + escapeHtml(data.website) + '" target="_blank">' + escapeHtml(data.website) + '</a>' : '') +
+          (data.companyDescription ? '<p class="text-sm text-[#1B2A4A]/70 mt-2 max-w-xl">' + escapeHtml(data.companyDescription) + '</p>' : '') +
+        '</div>';
+
+      if (!data.openRoles.length) {
+        jobsEl.innerHTML = '<p class="mono text-sm text-[#1B2A4A]/50">No open roles right now.</p>';
+        return;
+      }
+
+      jobsEl.innerHTML = data.openRoles.map(function (job) {
+        return (
+          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 p-5 rounded-sm">' +
+            '<h3 class="display text-lg text-[#1B2A4A]">' + escapeHtml(job.title) + '</h3>' +
+            '<p class="text-sm text-[#1B2A4A]/60 mt-1">' + escapeHtml(job.location) + ' — ' + escapeHtml(job.jobType) + '</p>' +
+            '<p class="text-sm text-[#1B2A4A]/70 mt-2">' + escapeHtml(job.description).slice(0, 160) + '…</p>' +
+          '</div>'
+        );
+      }).join('');
+    } catch (err) {
+      header.innerHTML = '<p class="text-sm text-red-700">' + escapeHtml(err.message) + '</p>';
+    }
+  }
+
+  loadCompany();
+</script>
+<script src="/js/chat-widget.js"></script>
+</body>
+</html>

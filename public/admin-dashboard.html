@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WorkBoard — Admin</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.3/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Inter', sans-serif; background:#EEE8DC; }
+  .display { font-family: 'Fraunces', serif; }
+  .mono { font-family: 'IBM Plex Mono', monospace; }
+</style>
+</head>
+<body class="min-h-screen">
+
+  <header class="bg-[#1B2A4A] text-[#EEE8DC] px-6 md:px-10 py-5 flex items-center justify-between">
+    <h1 class="display text-2xl">WorkBoard <span class="mono text-xs text-[#D9A441] align-middle ml-2">ADMIN</span></h1>
+    <div class="flex items-center gap-4">
+      <span id="welcome" class="mono text-xs text-[#EEE8DC]/70 hidden md:inline"></span>
+      <button id="logout-btn" class="mono text-xs uppercase tracking-wider border border-[#D9A441] text-[#D9A441] px-3 py-1.5 rounded-sm hover:bg-[#D9A441] hover:text-[#1B2A4A] transition-colors">
+        Log out
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-6 md:p-10">
+    <p class="mono text-xs tracking-[0.3em] uppercase text-[#D9A441] mb-2">Platform Overview</p>
+    <h2 class="display text-3xl text-[#1B2A4A] mb-8">Statistics</h2>
+
+    <div id="stat-cards" class="grid grid-cols-2 md:grid-cols-3 gap-4 mb-10"></div>
+
+    <div class="grid md:grid-cols-2 gap-8">
+      <div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-6">
+        <h3 class="display text-lg text-[#1B2A4A] mb-4">Jobs posted — last 7 days</h3>
+        <canvas id="jobs-chart" height="200"></canvas>
+      </div>
+      <div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-6">
+        <h3 class="display text-lg text-[#1B2A4A] mb-4">Applications by status</h3>
+        <canvas id="status-chart" height="200"></canvas>
+      </div>
+    </div>
+  </main>
+
+<script>
+  const token = localStorage.getItem('token');
+  const user = JSON.parse(localStorage.getItem('user') || 'null');
+
+  if (!token || !user || user.role !== 'admin') {
+    window.location.href = '/index.html';
+  }
+
+  document.getElementById('welcome').textContent = 'Signed in as ' + (user?.name || '');
+  document.getElementById('welcome').classList.remove('hidden');
+
+  document.getElementById('logout-btn').addEventListener('click', function () {
+    localStorage.clear();
+    window.location.href = '/index.html';
+  });
+
+  const authHeaders = { Authorization: 'Bearer ' + token };
+
+  async function loadStats() {
+    try {
+      const res = await fetch('/api/admin/stats', { headers: authHeaders });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+
+      const cards = [
+        ['Candidates', data.totals.candidates],
+        ['Employers', data.totals.employers],
+        ['Total Jobs', data.totals.jobs],
+        ['Active Jobs', data.totals.activeJobs],
+        ['Applications', data.totals.applications],
+        ['Jobs This Week', data.totals.jobsThisWeek],
+      ];
+
+      document.getElementById('stat-cards').innerHTML = cards.map(function (c) {
+        return (
+          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-5 text-center">' +
+            '<p class="display text-3xl text-[#1B2A4A]">' + c[1] + '</p>' +
+            '<p class="mono text-xs uppercase tracking-wide text-[#1B2A4A]/50 mt-1">' + c[0] + '</p>' +
+          '</div>'
+        );
+      }).join('');
+
+      const days = data.jobsPerDayLast7.map(function (d) { return d._id; });
+      const counts = data.jobsPerDayLast7.map(function (d) { return d.count; });
+
+      new Chart(document.getElementById('jobs-chart'), {
+        type: 'bar',
+        data: {
+          labels: days,
+          datasets: [{ label: 'Jobs posted', data: counts, backgroundColor: '#1B2A4A' }],
+        },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } },
+      });
+
+      const statusLabels = Object.keys(data.applicationsByStatus);
+      const statusCounts = Object.values(data.applicationsByStatus);
+
+      new Chart(document.getElementById('status-chart'), {
+        type: 'doughnut',
+        data: {
+          labels: statusLabels,
+          datasets: [{ data: statusCounts, backgroundColor: ['#1B2A4A', '#D9A441', '#2f6b4a', '#7a1f1f', '#4a4a4a'] }],
+        },
+        options: { plugins: { legend: { position: 'bottom' } } },
+      });
+    } catch (err) {
+      document.getElementById('stat-cards').innerHTML = '<p class="text-sm text-red-700">' + err.message + '</p>';
+    }
+  }
+
+  loadStats();
+</script>
+<script src="/js/chat-widget.js"></script>
+</body>
+</html>

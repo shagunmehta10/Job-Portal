@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WorkBoard — Candidate Dashboard</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Inter', sans-serif; background:#EEE8DC; }
+  .display { font-family: 'Fraunces', serif; }
+  .mono { font-family: 'IBM Plex Mono', monospace; }
+  .tab.active { border-color:#D9A441; color:#1B2A4A; }
+  .tab { border-color:transparent; color:#1B2A4A80; }
+  .status-pill { font-family:'IBM Plex Mono', monospace; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.05em; padding:2px 8px; border-radius:2px; background:#1B2A4A1A; color:#1B2A4A; }
+</style>
+</head>
+<body class="min-h-screen">
+
+  <header class="bg-[#1B2A4A] text-[#EEE8DC] px-6 md:px-10 py-5 flex items-center justify-between">
+    <h1 class="display text-2xl" data-i18n="app_name">WorkBoard</h1>
+    <div class="flex items-center gap-4">
+      <select id="lang-switcher" class="mono text-xs bg-[#EEE8DC] text-[#1B2A4A] rounded-sm px-2 py-1 outline-none"></select>
+      <span id="welcome" class="mono text-xs text-[#EEE8DC]/70 hidden md:inline"></span>
+      <button id="logout-btn" class="mono text-xs uppercase tracking-wider border border-[#D9A441] text-[#D9A441] px-3 py-1.5 rounded-sm hover:bg-[#D9A441] hover:text-[#1B2A4A] transition-colors" data-i18n="btn_logout">
+        Log out
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-6 md:p-10">
+
+    <div class="flex gap-6 border-b border-[#1B2A4A]/10 mb-8">
+      <button data-tab="browse" class="tab active mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_browse_jobs">Browse Jobs</button>
+      <button data-tab="ai" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_ai_job_match">AI Job Match</button>
+      <button data-tab="applications" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_my_applications">My Applications</button>
+      <button data-tab="profile" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_my_profile">My Profile</button>
+    </div>
+
+    <section id="tab-browse">
+      <div class="grid md:grid-cols-4 gap-3 mb-6">
+        <input id="search-q" type="text" placeholder="Search title, skills, company…"
+          class="md:col-span-2 border border-[#1B2A4A]/20 bg-[#FBF8F2] rounded-sm px-3 py-2 text-sm text-[#1B2A4A] outline-none focus:border-[#D9A441]" data-i18n-placeholder="placeholder_search" />
+        <input id="search-location" type="text" placeholder="Location"
+          class="border border-[#1B2A4A]/20 bg-[#FBF8F2] rounded-sm px-3 py-2 text-sm text-[#1B2A4A] outline-none focus:border-[#D9A441]" data-i18n-placeholder="placeholder_location" />
+        <select id="search-type" class="border border-[#1B2A4A]/20 bg-[#FBF8F2] rounded-sm px-3 py-2 text-sm text-[#1B2A4A] outline-none focus:border-[#D9A441]">
+          <option value="" data-i18n="any_job_type">Any job type</option>
+          <option>Full-time</option>
+          <option>Part-time</option>
+          <option>Contract</option>
+          <option>Internship</option>
+          <option>Temporary</option>
+          <option>Remote</option>
+        </select>
+      </div>
+      <div class="flex gap-3 mb-6">
+        <button id="search-btn" class="mono text-xs uppercase tracking-wider bg-[#1B2A4A] text-[#EEE8DC] px-4 py-2 rounded-sm hover:bg-[#26365e]" data-i18n="btn_search">Search</button>
+        <button id="clear-btn" class="mono text-xs uppercase tracking-wider border border-[#1B2A4A]/30 text-[#1B2A4A] px-4 py-2 rounded-sm" data-i18n="btn_clear">Clear</button>
+      </div>
+
+      <div id="jobs-list" class="space-y-4"><p class="mono text-sm text-[#1B2A4A]/50">Loading listings…</p></div>
+      <div id="pagination" class="flex items-center justify-center gap-4 mt-8 mono text-xs text-[#1B2A4A]"></div>
+    </section>
+
+    <section id="tab-applications" class="hidden">
+      <div id="applications-list" class="space-y-3"><p class="mono text-sm text-[#1B2A4A]/50">Loading…</p></div>
+    </section>
+
+    <!-- AI Job Match -->
+    <section id="tab-ai" class="hidden max-w-2xl">
+      <p class="text-sm text-[#1B2A4A]/60 mb-4">
+        Tell the assistant what you're looking for — a role, your skills, a city, a job type —
+        and it'll search the live board and explain why each result might fit.
+      </p>
+      <div id="ai-chat-log" class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-4 mb-4 space-y-3 max-h-[420px] overflow-y-auto">
+        <div class="text-sm text-[#1B2A4A]"><span class="mono text-xs text-[#D9A441] uppercase mr-2">Assistant</span>Hi! What kind of job are you looking for?</div>
+      </div>
+      <div class="flex gap-2">
+        <input id="ai-input" type="text" placeholder="e.g. Delivery job in Pune, or Full-time React developer role"
+          class="flex-1 border border-[#1B2A4A]/20 bg-[#FBF8F2] rounded-sm px-3 py-2 text-sm text-[#1B2A4A] outline-none focus:border-[#D9A441]" />
+        <button id="ai-send-btn" class="mono text-xs uppercase tracking-wider bg-[#1B2A4A] text-[#EEE8DC] px-4 py-2 rounded-sm hover:bg-[#26365e]">Send</button>
+      </div>
+    </section>
+
+    <section id="tab-profile" class="hidden max-w-2xl">
+      <div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-6 mb-6">
+        <h3 class="display text-xl text-[#1B2A4A] mb-4">Skills</h3>
+        <input id="profile-skills" type="text" placeholder="React, Node.js, SQL"
+          class="w-full border-b-2 border-[#1B2A4A]/20 bg-transparent py-2 outline-none focus:border-[#D9A441] text-[#1B2A4A]" />
+        <p class="mono text-xs text-[#1B2A4A]/40 mt-2">Comma separated</p>
+      </div>
+
+      <div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-6 mb-6">
+        <h3 class="display text-xl text-[#1B2A4A] mb-4">Contact</h3>
+        <div class="grid grid-cols-2 gap-4">
+          <input id="profile-phone" type="text" placeholder="Phone"
+            class="border-b-2 border-[#1B2A4A]/20 bg-transparent py-2 outline-none focus:border-[#D9A441] text-[#1B2A4A]" />
+          <input id="profile-location" type="text" placeholder="Location"
+            class="border-b-2 border-[#1B2A4A]/20 bg-transparent py-2 outline-none focus:border-[#D9A441] text-[#1B2A4A]" />
+        </div>
+      </div>
+
+      <button id="save-profile-btn" class="mono text-xs uppercase tracking-wider bg-[#1B2A4A] text-[#EEE8DC] px-4 py-2 rounded-sm hover:bg-[#26365e] mb-8">
+        Save Profile
+      </button>
+
+      <div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-6 mb-6">
+        <h3 class="display text-xl text-[#1B2A4A] mb-4">Resume (PDF)</h3>
+        <input id="resume-file" type="file" accept="application/pdf" class="mono text-sm text-[#1B2A4A] mb-3" />
+        <button id="upload-resume-btn" class="mono text-xs uppercase tracking-wider border border-[#1B2A4A]/30 text-[#1B2A4A] px-4 py-2 rounded-sm">Upload</button>
+        <p id="resume-status" class="mono text-xs text-[#1B2A4A]/50 mt-2"></p>
+      </div>
+
+      <div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-6">
+        <h3 class="display text-xl text-[#1B2A4A] mb-4">Profile Picture</h3>
+        <input id="avatar-file" type="file" accept="image/*" class="mono text-sm text-[#1B2A4A] mb-3" />
+        <button id="upload-avatar-btn" class="mono text-xs uppercase tracking-wider border border-[#1B2A4A]/30 text-[#1B2A4A] px-4 py-2 rounded-sm">Upload</button>
+        <p id="avatar-status" class="mono text-xs text-[#1B2A4A]/50 mt-2"></p>
+      </div>
+
+      <p id="profile-status" class="mono text-xs text-[#1B2A4A]/60 mt-4"></p>
+    </section>
+
+  </main>
+
+<script src="/js/i18n.js"></script>
+<script>
+  const token = localStorage.getItem('token');
+  const user = JSON.parse(localStorage.getItem('user') || 'null');
+
+  if (!token || !user || user.role !== 'candidate') {
+    window.location.href = '/index.html';
+  }
+
+  document.getElementById('welcome').textContent = 'Signed in as ' + (user?.name || '');
+  document.getElementById('welcome').classList.remove('hidden');
+
+  document.getElementById('logout-btn').addEventListener('click', () => {
+    localStorage.clear();
+    window.location.href = '/index.html';
+  });
+
+  const authHeaders = { Authorization: 'Bearer ' + token };
+  const authJsonHeaders = Object.assign({}, authHeaders, { 'Content-Type': 'application/json' });
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  const tabs = document.querySelectorAll('.tab');
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      tabs.forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      document.querySelectorAll('main section').forEach((s) => s.classList.add('hidden'));
+      document.getElementById('tab-' + tab.dataset.tab).classList.remove('hidden');
+      if (tab.dataset.tab === 'applications') loadApplications();
+      if (tab.dataset.tab === 'profile') loadProfile();
+    });
+  });
+
+  let currentPage = 1;
+
+  async function loadJobs(page) {
+    page = page || 1;
+    currentPage = page;
+    const list = document.getElementById('jobs-list');
+    list.innerHTML = '<p class="mono text-sm text-[#1B2A4A]/50">Loading…</p>';
+
+    const params = new URLSearchParams({ page: page, limit: 6 });
+    const q = document.getElementById('search-q').value.trim();
+    const location = document.getElementById('search-location').value.trim();
+    const jobType = document.getElementById('search-type').value;
+    if (q) params.set('q', q);
+    if (location) params.set('location', location);
+    if (jobType) params.set('jobType', jobType);
+
+    try {
+      const res = await fetch('/api/jobs?' + params);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+
+      if (!data.jobs.length) {
+        list.innerHTML = '<p class="mono text-sm text-[#1B2A4A]/50">No jobs match that search.</p>';
+        document.getElementById('pagination').innerHTML = '';
+        return;
+      }
+
+      list.innerHTML = data.jobs.map(function (job, i) {
+        const skillsHtml = (job.skillsRequired || []).slice(0, 5).map(function (s) {
+          return '<span class="mono text-xs bg-[#1B2A4A]/5 px-2 py-1 rounded-sm text-[#1B2A4A]/70">' + escapeHtml(s) + '</span>';
+        }).join('');
+        const shortDesc = escapeHtml(job.description).slice(0, 140) + (job.description.length > 140 ? '…' : '');
+        return (
+          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 p-5 rounded-sm flex justify-between items-start gap-4">' +
+            '<div>' +
+              '<span class="mono text-xs text-[#D9A441]">' + String((currentPage - 1) * 6 + i + 1).padStart(2, '0') + '</span>' +
+              '<h3 class="display text-xl text-[#1B2A4A] mt-1">' + escapeHtml(job.title) + '</h3>' +
+              '<p class="text-sm text-[#1B2A4A]/60 mt-1">' + escapeHtml(job.companyName) + ' — ' + escapeHtml(job.location || 'Remote') + '</p>' +
+              '<p class="text-sm text-[#1B2A4A]/70 mt-2 max-w-xl">' + shortDesc + '</p>' +
+              '<div class="flex flex-wrap gap-2 mt-3">' + skillsHtml + '</div>' +
+            '</div>' +
+            '<div class="flex flex-col items-end gap-2">' +
+              '<span class="mono text-xs uppercase tracking-wide border border-[#1B2A4A]/20 px-2 py-1 rounded-sm text-[#1B2A4A]/60 whitespace-nowrap">' + escapeHtml(job.jobType || 'Full-time') + '</span>' +
+              '<button data-job-id="' + job._id + '" class="apply-btn mono text-xs uppercase tracking-wider bg-[#1B2A4A] text-[#EEE8DC] px-3 py-1.5 rounded-sm hover:bg-[#26365e]">Apply</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      document.querySelectorAll('.apply-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () { applyToJob(btn.dataset.jobId, btn); });
+      });
+
+      const p = data.pagination;
+      document.getElementById('pagination').innerHTML =
+        '<button id="prev-page" ' + (p.page <= 1 ? 'disabled' : '') + ' class="disabled:opacity-30">← Prev</button>' +
+        '<span>Page ' + p.page + ' of ' + (p.totalPages || 1) + '</span>' +
+        '<button id="next-page" ' + (!p.hasMore ? 'disabled' : '') + ' class="disabled:opacity-30">Next →</button>';
+
+      const prevBtn = document.getElementById('prev-page');
+      const nextBtn = document.getElementById('next-page');
+      if (prevBtn) prevBtn.addEventListener('click', function () { loadJobs(currentPage - 1); });
+      if (nextBtn) nextBtn.addEventListener('click', function () { loadJobs(currentPage + 1); });
+    } catch (err) {
+      list.innerHTML = '<p class="text-sm text-red-700">Could not load jobs: ' + escapeHtml(err.message) + '</p>';
+    }
+  }
+
+  async function applyToJob(jobId, btn) {
+    btn.disabled = true;
+    btn.textContent = 'Applying…';
+    try {
+      const res = await fetch('/api/applications/' + jobId, { method: 'POST', headers: authJsonHeaders, body: '{}' });
+      const data = await res.json();
+      if (!res.ok) {
+        btn.textContent = data.message || 'Failed';
+        return;
+      }
+      btn.textContent = 'Applied ✓';
+      btn.classList.add('opacity-60');
+    } catch (e) {
+      btn.textContent = 'Error';
+    }
+  }
+
+  document.getElementById('search-btn').addEventListener('click', function () { loadJobs(1); });
+  document.getElementById('clear-btn').addEventListener('click', function () {
+    document.getElementById('search-q').value = '';
+    document.getElementById('search-location').value = '';
+    document.getElementById('search-type').value = '';
+    loadJobs(1);
+  });
+
+  async function loadApplications() {
+    const list = document.getElementById('applications-list');
+    list.innerHTML = '<p class="mono text-sm text-[#1B2A4A]/50">Loading…</p>';
+    try {
+      const res = await fetch('/api/applications/mine', { headers: authHeaders });
+      const apps = await res.json();
+      if (!res.ok) throw new Error(apps.message);
+
+      if (!apps.length) {
+        list.innerHTML = '<p class="mono text-sm text-[#1B2A4A]/50">You haven\'t applied to any jobs yet.</p>';
+        return;
+      }
+
+      list.innerHTML = apps.map(function (app) {
+        const jobTitle = app.job ? escapeHtml(app.job.title) : 'Job removed';
+        const jobCompany = app.job ? escapeHtml(app.job.companyName) : '';
+        const jobLocation = app.job ? escapeHtml(app.job.location || '') : '';
+        return (
+          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 p-4 rounded-sm flex justify-between items-center">' +
+            '<div>' +
+              '<h4 class="display text-lg text-[#1B2A4A]">' + jobTitle + '</h4>' +
+              '<p class="text-sm text-[#1B2A4A]/60">' + jobCompany + ' — ' + jobLocation + '</p>' +
+            '</div>' +
+            '<span class="status-pill">' + escapeHtml(app.status) + '</span>' +
+          '</div>'
+        );
+      }).join('');
+    } catch (err) {
+      list.innerHTML = '<p class="text-sm text-red-700">' + escapeHtml(err.message) + '</p>';
+    }
+  }
+
+  async function loadProfile() {
+    try {
+      const res = await fetch('/api/users/profile', { headers: authHeaders });
+      const u = await res.json();
+      document.getElementById('profile-skills').value = ((u.candidateProfile && u.candidateProfile.skills) || []).join(', ');
+      document.getElementById('profile-phone').value = (u.candidateProfile && u.candidateProfile.contact && u.candidateProfile.contact.phone) || '';
+      document.getElementById('profile-location').value = (u.candidateProfile && u.candidateProfile.contact && u.candidateProfile.contact.location) || '';
+      if (u.candidateProfile && u.candidateProfile.resumeUrl) {
+        document.getElementById('resume-status').innerHTML = 'Current: <a class="underline" href="' + u.candidateProfile.resumeUrl + '" target="_blank">view resume</a>';
+      }
+      if (u.candidateProfile && u.candidateProfile.profilePicture) {
+        document.getElementById('avatar-status').innerHTML = 'Current: <a class="underline" href="' + u.candidateProfile.profilePicture + '" target="_blank">view photo</a>';
+      }
+    } catch (err) {
+      document.getElementById('profile-status').textContent = 'Could not load profile.';
+    }
+  }
+
+  document.getElementById('save-profile-btn').addEventListener('click', async function () {
+    const status = document.getElementById('profile-status');
+    status.textContent = 'Saving…';
+    const skills = document.getElementById('profile-skills').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    const contact = {
+      phone: document.getElementById('profile-phone').value.trim(),
+      location: document.getElementById('profile-location').value.trim(),
+    };
+    try {
+      const res = await fetch('/api/users/candidate-profile', {
+        method: 'PUT', headers: authJsonHeaders, body: JSON.stringify({ skills: skills, contact: contact }),
+      });
+      const data = await res.json();
+      status.textContent = res.ok ? 'Saved.' : (data.message || 'Could not save.');
+    } catch (e) {
+      status.textContent = 'Could not reach the server.';
+    }
+  });
+
+  document.getElementById('upload-resume-btn').addEventListener('click', async function () {
+    const file = document.getElementById('resume-file').files[0];
+    const statusEl = document.getElementById('resume-status');
+    if (!file) { statusEl.textContent = 'Choose a PDF first.'; return; }
+    const form = new FormData();
+    form.append('resume', file);
+    statusEl.textContent = 'Uploading…';
+    try {
+      const res = await fetch('/api/users/candidate-profile/resume', { method: 'POST', headers: authHeaders, body: form });
+      const data = await res.json();
+      statusEl.innerHTML = res.ok
+        ? 'Uploaded. <a class="underline" href="' + data.resumeUrl + '" target="_blank">view resume</a>'
+        : (data.message || 'Upload failed.');
+    } catch (e) {
+      statusEl.textContent = 'Could not reach the server.';
+    }
+  });
+
+  document.getElementById('upload-avatar-btn').addEventListener('click', async function () {
+    const file = document.getElementById('avatar-file').files[0];
+    const statusEl = document.getElementById('avatar-status');
+    if (!file) { statusEl.textContent = 'Choose an image first.'; return; }
+    const form = new FormData();
+    form.append('avatar', file);
+    statusEl.textContent = 'Uploading…';
+    try {
+      const res = await fetch('/api/users/candidate-profile/avatar', { method: 'POST', headers: authHeaders, body: form });
+      const data = await res.json();
+      statusEl.innerHTML = res.ok
+        ? 'Uploaded. <a class="underline" href="' + data.profilePicture + '" target="_blank">view photo</a>'
+        : (data.message || 'Upload failed.');
+    } catch (e) {
+      statusEl.textContent = 'Could not reach the server.';
+    }
+  });
+
+  // ---------- AI Job Match ----------
+  let aiHistory = [];
+
+  function appendChatLine(role, text) {
+    const log = document.getElementById('ai-chat-log');
+    const label = role === 'user' ? 'You' : 'Assistant';
+    const div = document.createElement('div');
+    div.className = 'text-sm text-[#1B2A4A]';
+    div.innerHTML = '<span class="mono text-xs text-[#D9A441] uppercase mr-2">' + label + '</span><span class="ai-bubble-text"></span>';
+    div.querySelector('.ai-bubble-text').textContent = text || '';
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    return div.querySelector('.ai-bubble-text');
+  }
+
+  function appendChatStatus(text) {
+    const log = document.getElementById('ai-chat-log');
+    const div = document.createElement('div');
+    div.className = 'mono text-xs text-[#1B2A4A]/50';
+    div.textContent = text;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    return div;
+  }
+
+  function appendChatJobs(jobs) {
+    if (!jobs || !jobs.length) return;
+    const log = document.getElementById('ai-chat-log');
+    const wrap = document.createElement('div');
+    wrap.className = 'space-y-2 pl-2 border-l-2 border-[#D9A441]/40';
+    wrap.innerHTML = jobs.map(function (job) {
+      return (
+        '<div class="text-sm">' +
+          '<p class="font-semibold text-[#1B2A4A]">' + escapeHtml(job.title) + '</p>' +
+          '<p class="mono text-xs text-[#1B2A4A]/50">' + escapeHtml(job.companyName) + ' — ' + escapeHtml(job.location) + ' — ' + escapeHtml(job.jobType) + '</p>' +
+        '</div>'
+      );
+    }).join('');
+    log.appendChild(wrap);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function sendAiMessage() {
+    const input = document.getElementById('ai-input');
+    const text = input.value.trim();
+    if (!text) return;
+
+    appendChatLine('user', text);
+    input.value = '';
+    aiHistory.push({ role: 'user', content: text });
+
+    const sendBtn = document.getElementById('ai-send-btn');
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Thinking…';
+
+    const log = document.getElementById('ai-chat-log');
+    const bubble = appendChatLine('assistant', '');
+    let statusEl = null;
+
+    try {
+      const res = await fetch('/api/ai/chat/stream', {
+        method: 'POST',
+        headers: authJsonHeaders,
+        body: JSON.stringify({ messages: aiHistory }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(function () { return {}; });
+        bubble.textContent = data.message || 'Something went wrong.';
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+
+        let lineBreak;
+        while ((lineBreak = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, lineBreak).trim();
+          buffer = buffer.slice(lineBreak + 1);
+          if (!line) continue;
+
+          let event;
+          try { event = JSON.parse(line); } catch (e) { continue; }
+
+          if (event.type === 'text') {
+            bubble.textContent += event.delta;
+            log.scrollTop = log.scrollHeight;
+          } else if (event.type === 'status') {
+            statusEl = appendChatStatus(event.message);
+          } else if (event.type === 'done') {
+            if (statusEl) statusEl.remove();
+            aiHistory = event.history || aiHistory;
+            appendChatJobs(event.jobs);
+          } else if (event.type === 'error') {
+            bubble.textContent = event.message || 'Something went wrong.';
+          }
+        }
+      }
+    } catch (err) {
+      bubble.textContent = 'Could not reach the assistant right now.';
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Send';
+    }
+  }
+
+  document.getElementById('ai-send-btn').addEventListener('click', sendAiMessage);
+  document.getElementById('ai-input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') sendAiMessage();
+  });
+
+  loadJobs(1);
+</script>
+</body>
+</html>
