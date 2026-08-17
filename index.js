@@ -1,6 +1,6 @@
-// index.js
+﻿// index.js
 // Main server: listens for requests, connects to MongoDB, and wires up
-// every module — auth (with RBAC), jobs, applications (ATS), user/company
+// every module â€” auth (with RBAC), jobs, applications (ATS), user/company
 // profiles, and the admin dashboard.
 
 require('dotenv').config();
@@ -45,7 +45,7 @@ app.use('/api/ai', aiRoutes);
 // Simple health check
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
-// Central error handler — catches multer errors (bad file type, too large)
+// Central error handler â€” catches multer errors (bad file type, too large)
 // and anything else that throws synchronously in a route.
 app.use((err, req, res, next) => {
   if (err) {
@@ -67,3 +67,4 @@ connectDB().then(() => {
     console.log(`Job Portal server running at http://localhost:${PORT}`);
   });
 });
+
