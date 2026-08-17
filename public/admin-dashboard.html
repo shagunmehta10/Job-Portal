@@ -13,6 +13,7 @@
   .display { font-family: 'Fraunces', serif; }
   .mono { font-family: 'IBM Plex Mono', monospace; }
 </style>
+<link rel="stylesheet" href="/css/enhance.css">
 </head>
 <body class="min-h-screen">
 
@@ -44,6 +45,7 @@
     </div>
   </main>
 
+<script src="/js/enhance.js"></script>
 <script>
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || 'null');
@@ -77,14 +79,18 @@
         ['Jobs This Week', data.totals.jobsThisWeek],
       ];
 
-      document.getElementById('stat-cards').innerHTML = cards.map(function (c) {
+      document.getElementById('stat-cards').innerHTML = cards.map(function (c, i) {
         return (
-          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-5 text-center">' +
-            '<p class="display text-3xl text-[#1B2A4A]">' + c[1] + '</p>' +
+          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-5 text-center enh-lift enh-card-in" style="animation-delay:' + (i * 0.06) + 's">' +
+            '<p class="display text-3xl text-[#1B2A4A] enh-count" id="stat-num-' + i + '">0</p>' +
             '<p class="mono text-xs uppercase tracking-wide text-[#1B2A4A]/50 mt-1">' + c[0] + '</p>' +
           '</div>'
         );
       }).join('');
+
+      cards.forEach(function (c, i) {
+        WorkBoardEnhance.countUp(document.getElementById('stat-num-' + i), c[1], 700);
+      });
 
       const days = data.jobsPerDayLast7.map(function (d) { return d._id; });
       const counts = data.jobsPerDayLast7.map(function (d) { return d.count; });

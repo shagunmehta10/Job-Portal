@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WorkBoard — Find work that fits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #1B2A4A;
+    --navy-light: #26365e;
+    --cream: #EEE8DC;
+    --paper: #FBF8F2;
+    --amber: #D9A441;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Inter', sans-serif; background: var(--cream); color: var(--navy); }
+  .display { font-family: 'Fraunces', serif; }
+  .mono { font-family: 'IBM Plex Mono', monospace; }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    position: relative;
+    min-height: 100svh;
+    background: var(--navy);
+    color: var(--cream);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 2rem;
+  }
+  .hero-blob {
+    position: absolute;
+    width: 520px;
+    height: 520px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(217,164,65,0.16) 0%, rgba(217,164,65,0) 70%);
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    transition: transform 0.15s ease-out;
+    will-change: transform;
+  }
+  .hero-ring {
+    position: absolute;
+    border: 1px solid rgba(217,164,65,0.25);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .hero-ring.r1 { width: 340px; height: 340px; top: 12%; right: 8%; }
+  .hero-ring.r2 { width: 220px; height: 220px; bottom: 10%; left: 6%; }
+
+  .hero-eyebrow {
+    position: relative; z-index: 2;
+    font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase;
+    color: var(--amber); margin-bottom: 1.25rem;
+  }
+  .hero-title {
+    position: relative; z-index: 2;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4em;
+    font-size: clamp(2.2rem, 6vw, 4.2rem); font-weight: 600; line-height: 1.1;
+    margin: 0 0 1.25rem;
+  }
+  .hero-title span {
+    display: inline-block;
+    opacity: 0;
+    transform: translateY(18px);
+    animation: word-in 0.6s ease-out forwards;
+  }
+  @keyframes word-in {
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .hero-subtitle {
+    position: relative; z-index: 2;
+    max-width: 520px;
+    font-size: 1.05rem;
+    color: rgba(238,232,220,0.75);
+    opacity: 0;
+    animation: word-in 0.6s ease-out forwards;
+    margin-bottom: 2.5rem;
+  }
+  .hero-actions { position: relative; z-index: 2; display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
+  .btn {
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+    padding: 12px 24px; border-radius: 2px; text-decoration: none; display: inline-block;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .btn-primary { background: var(--amber); color: var(--navy); border: 1px solid var(--amber); }
+  .btn-primary:hover { background: #c9933a; }
+  .btn-outline { background: transparent; color: var(--cream); border: 1px solid rgba(238,232,220,0.35); }
+  .btn-outline:hover { border-color: var(--amber); color: var(--amber); }
+
+  .scroll-cue {
+    position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    color: rgba(238,232,220,0.6); text-decoration: none;
+    font-family: 'IBM Plex Mono', monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 0.15em;
+    z-index: 2;
+  }
+  .scroll-cue svg { animation: bob 1.6s ease-in-out infinite; }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(6px); }
+  }
+
+  /* ---------- Features ---------- */
+  .features { padding: 5rem 1.5rem; max-width: 1080px; margin: 0 auto; }
+  .features h2 { text-align: center; font-size: clamp(1.6rem, 3vw, 2.2rem); margin: 0 0 0.5rem; }
+  .features .lede { text-align: center; color: rgba(27,42,74,0.6); margin: 0 0 3rem; font-size: 0.95rem; }
+  .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.5rem; }
+
+  .feature-card {
+    position: relative;
+    background: var(--paper);
+    border: 1px solid rgba(27,42,74,0.08);
+    padding: 1.75rem 1.5rem;
+  }
+  .feature-card::before, .feature-card::after,
+  .feature-card .corner-br, .feature-card .corner-bl {
+    content: ''; position: absolute; width: 10px; height: 10px;
+    border-color: var(--amber); border-style: solid; border-width: 0;
+  }
+  .feature-card::before { top: -1px; left: -1px; border-top-width: 2px; border-left-width: 2px; }
+  .feature-card::after { top: -1px; right: -1px; border-top-width: 2px; border-right-width: 2px; }
+  .feature-card .corner-bl { bottom: -1px; left: -1px; border-bottom-width: 2px; border-left-width: 2px; }
+  .feature-card .corner-br { bottom: -1px; right: -1px; border-bottom-width: 2px; border-right-width: 2px; }
+
+  .feature-icon {
+    width: 36px; height: 36px; margin-bottom: 1rem;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--navy);
+  }
+  .feature-card h3 { font-size: 1.05rem; margin: 0 0 0.5rem; font-weight: 600; font-family: 'Fraunces', serif; }
+  .feature-card p { font-size: 0.88rem; color: rgba(27,42,74,0.65); margin: 0; line-height: 1.5; }
+
+  /* ---------- Footer CTA ---------- */
+  .cta-band {
+    background: var(--paper); border-top: 1px solid rgba(27,42,74,0.08);
+    padding: 3rem 1.5rem; text-align: center;
+  }
+  .cta-band h2 { font-size: 1.5rem; margin: 0 0 1.5rem; }
+</style>
+</head>
+<body>
+
+  <section class="hero" id="hero">
+    <div class="hero-blob" id="hero-blob"></div>
+    <div class="hero-ring r1"></div>
+    <div class="hero-ring r2"></div>
+
+    <p class="hero-eyebrow">WorkBoard</p>
+    <h1 class="hero-title" id="hero-title"></h1>
+    <p class="hero-subtitle" id="hero-subtitle">A job board that connects real openings with the people ready to fill them — in the language you're most comfortable using.</p>
+    <div class="hero-actions">
+      <a href="/register.html" class="btn btn-primary">Create an account</a>
+      <a href="/index.html" class="btn btn-outline">Sign in</a>
+    </div>
+
+    <a href="#features" class="scroll-cue">
+      Scroll to explore
+      <svg width="18" height="18" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M11 5V17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <path d="M6 12L11 17L16 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </a>
+  </section>
+
+  <section class="features" id="features">
+    <h2 class="display">Built for real hiring, not just listings</h2>
+    <p class="lede mono">Four things that make WorkBoard different</p>
+
+    <div class="feature-grid">
+      <div class="feature-card">
+        <span class="corner-bl"></span><span class="corner-br"></span>
+        <div class="feature-icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l1.9 4.6 4.9.4-3.7 3.3 1.1 4.8L12 13.8 7.8 16.1l1.1-4.8-3.7-3.3 4.9-.4L12 3z"/></svg>
+        </div>
+        <h3>AI job match</h3>
+        <p>A conversational assistant asks what you're looking for and checks real, live openings — never invented listings.</p>
+      </div>
+
+      <div class="feature-card">
+        <span class="corner-bl"></span><span class="corner-br"></span>
+        <div class="feature-icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M8 4v5M16 4v5"/></svg>
+        </div>
+        <h3>Real applicant tracking</h3>
+        <p>Employers move candidates through Applied, Interviewing, and Hired — candidates see the update the moment it happens.</p>
+      </div>
+
+      <div class="feature-card">
+        <span class="corner-bl"></span><span class="corner-br"></span>
+        <div class="feature-icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 2.5 15.5 0 18M12 3c-2.5 2.5-2.5 15.5 0 18"/></svg>
+        </div>
+        <h3>21 Indian languages</h3>
+        <p>Hindi, Bengali, Tamil, Telugu, Marathi, Punjabi, and more — switch languages from any page, no reload needed.</p>
+      </div>
+
+      <div class="feature-card">
+        <span class="corner-bl"></span><span class="corner-br"></span>
+        <div class="feature-icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20V10M12 20V4M20 20v-6"/></svg>
+        </div>
+        <h3>Built-in admin insight</h3>
+        <p>Platform stats — candidates, employers, weekly postings, application outcomes — visible at a glance.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta-band">
+    <h2 class="display">Ready to find what's next?</h2>
+    <div class="hero-actions" style="justify-content:center">
+      <a href="/register.html" class="btn btn-primary" style="color:var(--navy)">Create an account</a>
+      <a href="/index.html" class="btn btn-outline" style="color:var(--navy); border-color:rgba(27,42,74,0.3)">Sign in</a>
+    </div>
+  </section>
+
+<script>
+  var titleWords = ['Find', 'work', 'that', 'fits.'];
+  var titleEl = document.getElementById('hero-title');
+  titleWords.forEach(function (word, i) {
+    var span = document.createElement('span');
+    span.textContent = word;
+    span.style.animationDelay = (i * 0.13 + Math.random() * 0.07) + 's';
+    titleEl.appendChild(span);
+  });
+  document.getElementById('hero-subtitle').style.animationDelay = (titleWords.length * 0.13 + 0.2) + 's';
+
+  var blob = document.getElementById('hero-blob');
+  var hero = document.getElementById('hero');
+  hero.addEventListener('mousemove', function (e) {
+    var rect = hero.getBoundingClientRect();
+    var x = (e.clientX - rect.left) / rect.width - 0.5;
+    var y = (e.clientY - rect.top) / rect.height - 0.5;
+    blob.style.transform = 'translate(calc(-50% + ' + (x * 60) + 'px), calc(-50% + ' + (y * 60) + 'px))';
+  });
+  hero.addEventListener('mouseleave', function () {
+    blob.style.transform = 'translate(-50%, -50%)';
+  });
+</script>
+<script src="/js/chat-widget.js"></script>
+</body>
+</html>

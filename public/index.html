@@ -20,10 +20,11 @@
     background-image: repeating-linear-gradient(to bottom, transparent, transparent 27px, #1B2A4A22 28px);
   }
 </style>
+<link rel="stylesheet" href="/css/enhance.css">
 </head>
 <body class="min-h-screen flex items-center justify-center p-4">
 
-  <div class="w-full max-w-5xl grid md:grid-cols-2 bg-[#FBF8F2] shadow-2xl rounded-sm overflow-hidden border border-[#1B2A4A]/10">
+  <div class="w-full max-w-5xl grid md:grid-cols-2 bg-[#FBF8F2] shadow-2xl rounded-sm overflow-hidden border border-[#1B2A4A]/10 enh-card-in">
 
     <!-- Left: brand / editorial side -->
     <div class="relative bg-[#1B2A4A] text-[#EEE8DC] p-10 flex flex-col justify-between overflow-hidden">
@@ -35,7 +36,7 @@
           <p class="mono text-xs tracking-[0.3em] uppercase text-[#D9A441]">No. 001 — Listings Desk</p>
           <select id="lang-switcher" class="mono text-xs bg-[#EEE8DC] text-[#1B2A4A] rounded-sm px-2 py-1 outline-none"></select>
         </div>
-        <h1 class="display text-4xl md:text-5xl mt-4 leading-tight" data-i18n="app_name">Work&shy;Board</h1>
+        <h1 class="display text-4xl md:text-5xl mt-4 leading-tight"><a href="/landing.html" style="color:inherit;text-decoration:none;" data-i18n="app_name">Work&shy;Board</a></h1>
         <p class="mt-4 text-[#EEE8DC]/70 max-w-xs text-sm leading-relaxed">
           Where open positions meet the people ready to fill them. One ledger, two sides of the same page.
         </p>
@@ -86,8 +87,8 @@
 
           <p id="error-msg" class="text-sm text-red-700 hidden"></p>
 
-          <button type="submit"
-            class="w-full bg-[#1B2A4A] hover:bg-[#26365e] text-[#EEE8DC] mono text-sm uppercase tracking-wider py-3 rounded-sm transition-colors" data-i18n="btn_sign_in">
+          <button type="submit" id="login-submit-btn"
+            class="w-full bg-[#1B2A4A] hover:bg-[#26365e] text-[#EEE8DC] mono text-sm uppercase tracking-wider py-3 rounded-sm transition-colors enh-shine" data-i18n="btn_sign_in">
             Sign In
           </button>
         </form>
@@ -101,13 +102,16 @@
   </div>
 
 <script src="/js/i18n.js"></script>
+<script src="/js/enhance.js"></script>
 <script>
   const form = document.getElementById('login-form');
   const errorMsg = document.getElementById('error-msg');
+  const submitBtn = document.getElementById('login-submit-btn');
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errorMsg.classList.add('hidden');
+    submitBtn.classList.add('enh-btn-loading');
 
     const email = document.getElementById('email').value.trim();
     const password = document.getElementById('password').value;
@@ -123,6 +127,7 @@
       if (!res.ok) {
         errorMsg.textContent = data.message || 'Login failed';
         errorMsg.classList.remove('hidden');
+        submitBtn.classList.remove('enh-btn-loading');
         return;
       }
 
@@ -139,6 +144,7 @@
     } catch (err) {
       errorMsg.textContent = 'Could not reach the server. Is it running?';
       errorMsg.classList.remove('hidden');
+      submitBtn.classList.remove('enh-btn-loading');
     }
   });
 </script>

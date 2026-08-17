@@ -1,0 +1,89 @@
+/* public/css/enhance.css
+   Vanilla recreations of a few common "21st.dev component gallery" effects —
+   card entrance motion, a shine-sweep on primary buttons, and a sliding tab
+   indicator — built with plain CSS so they work with this project's no-build
+   HTML/Tailwind-CDN setup. No React/shadcn required. */
+
+/* ---------- Card entrance ---------- */
+.enh-card-in {
+  animation: enh-card-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes enh-card-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- Shine-sweep on primary buttons ---------- */
+.enh-shine {
+  position: relative;
+  overflow: hidden;
+}
+.enh-shine::after {
+  content: '';
+  position: absolute;
+  top: 0; left: -60%;
+  width: 40%; height: 100%;
+  background: linear-gradient(120deg, transparent, rgba(255,255,255,0.35), transparent);
+  transform: skewX(-20deg);
+  transition: left 0.6s ease;
+  pointer-events: none;
+}
+.enh-shine:hover::after {
+  left: 130%;
+}
+
+/* ---------- Button loading state ---------- */
+.enh-btn-loading {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.enh-btn-loading::before {
+  content: '';
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 16px; height: 16px;
+  margin: -8px 0 0 -8px;
+  border: 2px solid rgba(238,232,220,0.35);
+  border-top-color: #EEE8DC;
+  border-radius: 50%;
+  animation: enh-spin 0.7s linear infinite;
+}
+@keyframes enh-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- Password visibility toggle ---------- */
+.enh-password-wrap { position: relative; }
+.enh-password-wrap input { padding-right: 28px !important; }
+.enh-eye-toggle {
+  position: absolute;
+  right: 0; bottom: 8px;
+  background: none; border: none; cursor: pointer;
+  color: rgba(27,42,74,0.4);
+  padding: 0;
+  line-height: 0;
+}
+.enh-eye-toggle:hover { color: #1B2A4A; }
+
+/* ---------- Sliding tab indicator ---------- */
+.enh-tabs { position: relative; }
+.enh-tab-indicator {
+  position: absolute;
+  bottom: -1px; left: 0;
+  height: 2px;
+  background: #D9A441;
+  transition: left 0.25s cubic-bezier(0.4, 0, 0.2, 1), width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ---------- Card hover lift (job cards, feature cards, etc.) ---------- */
+.enh-lift {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.enh-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(27,42,74,0.12);
+}
+
+/* ---------- Stat count-up target (JS toggles nothing visually, just a hook) ---------- */
+.enh-count { font-variant-numeric: tabular-nums; }

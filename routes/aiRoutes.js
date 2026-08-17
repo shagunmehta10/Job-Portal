@@ -1,355 +1,389 @@
 // routes/aiRoutes.js
-// Enhanced conversational AI assistant with intelligent resume analysis,
-// multi-model Gemini fallbacks, and guaranteed job matching output.
+// A conversational assistant that asks whatever it needs to (skills, role,
+// location, job type, salary expectations, experience level) and then
+// searches the REAL job board (not hallucinated listings) once it has
+// enough to go on, using Gemini's function-calling feature.
+//
+// Runs on Google Gemini's free tier (no billing account needed) — see
+// utils/geminiClient.js for how to get a key.
+//
+// Stateless by design: the frontend sends the full message history each
+// time, the server never stores the conversation. History is kept in
+// Gemini's own `{ role, parts }` content shape once the server has replied
+// at least once; the very first user message may just be { role, content }.
 
 const express = require('express');
 const Job = require('../models/job');
-const { getClient } = require('../utils/aiClient');
+const { getClient, getModelName } = require('../utils/geminiClient');
 
 const router = express.Router();
 
-const SYSTEM_PROMPT = `You are WorkBoard AI, a senior career counselor on an Indian job portal.
-Your job is to analyze candidate resumes, skills, and job requests, and match them with REAL live job openings.
+const SYSTEM_PROMPT = `You are the WorkBoard career assistant, helping a job seeker on an
+Indian job portal find real openings. Be warm, brief, and practical — this may be someone's
+first time using a job site.
 
-RULES:
-1. When a candidate shares their resume, experience, skills, or asks "where are the jobs" / "find jobs":
-   ALWAYS call the search_jobs tool immediately with key terms (e.g., "React TypeScript", "AI Engineer", "DevOps", "Design").
-2. Be warm, professional, and concise. Explain briefly why each matched job fits their resume.
-3. Never invent jobs that aren't on the board — rely strictly on search_jobs results.`;
+Ask short, one-at-a-time follow-up questions to learn what you need:
+- what kind of role or work they're looking for (title or general field, or key skills)
+- preferred location (or if they're open to Remote)
+- job type: Full-time, Part-time, Contract, Internship, Temporary, or Remote
+- rough salary expectation, if they have one (optional — don't block on this)
 
-const searchJobsToolGemini = {
-  functionDeclarations: [
-    {
-      name: 'search_jobs',
-      description: 'Search live WorkBoard job listings based on candidate skills, title, or resume keywords.',
-      parameters: {
-        type: 'OBJECT',
-        properties: {
-          keywords: {
-            type: 'STRING',
-            description: 'Key skills or job title extracted from candidate resume or request (e.g., "React Node" or "Designer")',
-          },
-          location: { type: 'STRING', description: 'Target city or Remote' },
-          jobType: { type: 'STRING', description: 'Full-time, Remote, Contract, Internship' },
-        },
-        required: ['keywords'],
+You don't need every detail — once you know at least the kind of role/skills they want,
+call the search_jobs function to check the live board. If the first search comes back empty
+or you want to refine it, you can ask one more question and search again. Keep replies short
+(2-4 sentences). After presenting results, briefly explain in plain language why each one
+might fit. If search_jobs returns no results, say so plainly and suggest broadening the
+search (e.g. dropping the location filter) rather than inventing jobs that aren't there.`;
+
+const searchJobsDeclaration = {
+  name: 'search_jobs',
+  description:
+    'Search the live WorkBoard job listings. Call this once you know enough about what the candidate wants.',
+  parameters: {
+    type: 'object',
+    properties: {
+      keywords: {
+        type: 'string',
+        description: 'Role title or key skills/terms to search for, e.g. "React developer" or "warehouse supervisor"',
       },
+      location: { type: 'string', description: 'City/region, or omit for anywhere' },
+      jobType: {
+        type: 'string',
+        enum: ['Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary', 'Remote'],
+      },
+      salaryMin: { type: 'number', description: 'Minimum acceptable salary, if mentioned' },
     },
-  ],
+    required: ['keywords'],
+  },
 };
 
-// Flexible Job Search with Text Search + Multi-term Regex Fallback
 async function runJobSearch(input) {
   const filter = { isActive: true };
-  if (input.location) {
-    filter.location = { $regex: input.location, $options: 'i' };
-  }
-  if (input.jobType && input.jobType !== 'All') {
-    filter.jobType = input.jobType;
-  }
+  if (input.keywords) filter.$text = { $search: input.keywords };
+  if (input.location) filter.location = { $regex: input.location, $options: 'i' };
+  if (input.jobType) filter.jobType = input.jobType;
+  if (input.salaryMin) filter['salary.max'] = { $gte: Number(input.salaryMin) };
 
-  let jobs = [];
-  const rawKeywords = input.keywords || '';
+  const projection = input.keywords ? { score: { $meta: 'textScore' } } : {};
+  const sort = input.keywords ? { score: { $meta: 'textScore' } } : { createdAt: -1 };
 
-  // 1. Try full-text search first if keywords provided
-  if (rawKeywords.trim()) {
-    try {
-      jobs = await Job.find({ ...filter, $text: { $search: rawKeywords } }, { score: { $meta: 'textScore' } })
-        .sort({ score: { $meta: 'textScore' } })
-        .limit(6);
-    } catch (e) {
-      console.warn('Text search skipped:', e.message);
-    }
-
-    // 2. Fallback: regex search on terms if text search produced 0 results
-    if (!jobs || jobs.length === 0) {
-      const terms = rawKeywords
-        .split(/[\s,;|]+/)
-        .map((t) => t.trim())
-        .filter((t) => t.length >= 2);
-
-      if (terms.length > 0) {
-        const regexOr = terms.map((term) => ({
-          $or: [
-            { title: { $regex: term, $options: 'i' } },
-            { skillsRequired: { $regex: term, $options: 'i' } },
-            { companyName: { $regex: term, $options: 'i' } },
-            { description: { $regex: term, $options: 'i' } },
-          ],
-        }));
-
-        jobs = await Job.find({ ...filter, $or: regexOr }).sort({ createdAt: -1 }).limit(6);
-      }
-    }
-  }
-
-  // 3. Ultimate Fallback: return latest active jobs so candidate is never left empty-handed
-  if (!jobs || jobs.length === 0) {
-    jobs = await Job.find(filter).sort({ createdAt: -1 }).limit(6);
-  }
-
+  const jobs = await Job.find(filter, projection).sort(sort).limit(5);
   return jobs;
 }
 
-// Local Intelligent Resume & Skill Matcher (used as instant fallback if AI API hits 429 rate limits)
-async function localResumeMatcher(lastUserText) {
-  const textLower = lastUserText.toLowerCase();
-  
-  // Extract keywords
-  const techKeywords = ['react', 'node', 'typescript', 'python', 'ai', 'designer', 'ui', 'ux', 'devops', 'aws', 'docker', 'frontend', 'backend', 'full stack', 'intern'];
-  const matchedTerms = techKeywords.filter((k) => textLower.includes(k));
-  
-  const keywords = matchedTerms.length > 0 ? matchedTerms.join(' ') : 'engineer developer';
-  const jobs = await runJobSearch({ keywords });
-
-  const reply = `I've analyzed your resume/request and matched your profile against our live job database! Here are the top ${jobs.length} recommended openings tailored for your skills:`;
-  return { reply, jobs };
+function jobsToFunctionResponsePayload(jobs) {
+  if (!jobs.length) return { result: 'No matching jobs found on the board right now.' };
+  return {
+    result: jobs.map((j) => ({
+      id: j._id,
+      title: j.title,
+      company: j.companyName,
+      location: j.location,
+      jobType: j.jobType,
+      skills: j.skillsRequired,
+      salary: j.salary,
+    })),
+  };
 }
 
-// Helper to format messages into Gemini history format
-function formatGeminiHistory(messages) {
-  const history = [];
-  for (const m of messages) {
-    const role = m.role === 'assistant' ? 'model' : 'user';
-    const text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
-    
-    // Ensure alternating user/model turns starting with user
-    if (history.length === 0 && role !== 'user') continue;
-    if (history.length > 0 && history[history.length - 1].role === role) {
-      history[history.length - 1].parts[0].text += '\n' + text;
-    } else {
-      history.push({ role, parts: [{ text }] });
-    }
+// Gemini expects `role: 'user' | 'model' | 'function'`. Our frontend speaks
+// Anthropic-ish `{ role: 'user' | 'assistant', content: '...' }` for the very
+// first message of a conversation; every later turn is whatever we ourselves
+// returned as `history` (already Gemini-shaped). This normalizes both.
+function toGeminiRole(role) {
+  if (role === 'model' || role === 'function') return role;
+  return role === 'assistant' ? 'model' : 'user';
+}
+
+function toGeminiContents(messages) {
+  return messages.map((m) => {
+    if (Array.isArray(m.parts)) return { role: toGeminiRole(m.role), parts: m.parts };
+    const text = typeof m.content === 'string' ? m.content : String(m.content ?? '');
+    return { role: toGeminiRole(m.role), parts: [{ text }] };
+  });
+}
+
+// Gemini SDK errors don't have a single standard shape — pull out whatever
+// status/message is available and translate the common cases into
+// something a candidate (not a developer) can understand.
+function friendlyAiError(err) {
+  console.error('AI assistant error:', err?.message);
+
+  const msg = String(err?.message || '');
+  if (/API key not valid|API_KEY_INVALID/i.test(msg)) {
+    return 'The AI assistant is misconfigured (invalid API key). Please let the site admin know.';
   }
-  return history;
+  if (/429|quota|rate limit/i.test(msg)) {
+    return 'The AI assistant is getting a lot of requests right now — please try again in a moment.';
+  }
+  if (/503|overloaded|UNAVAILABLE/i.test(msg)) {
+    return 'The AI assistant is briefly overloaded — please try again in a moment.';
+  }
+  if (/not found for API version|NOT_FOUND/i.test(msg)) {
+    return 'The AI assistant is misconfigured (model name). Please let the site admin know.';
+  }
+  return 'The AI assistant hit an unexpected error. Please try again in a moment.';
 }
 
-// @route POST /api/ai/chat
+function getModel(client) {
+  return client.getGenerativeModel({
+    model: getModelName(),
+    systemInstruction: SYSTEM_PROMPT,
+    tools: [{ functionDeclarations: [searchJobsDeclaration] }],
+  });
+}
+
+// @route   POST /api/ai/chat
+// body: { messages: [{ role: 'user' | 'assistant', content: string }, ...] }
 router.post('/chat', async (req, res) => {
+  const client = getClient();
+  if (!client) {
+    return res.status(503).json({
+      message: 'The AI assistant is not configured yet — set GEMINI_API_KEY in .env to enable it.',
+    });
+  }
+
   const { messages } = req.body;
   if (!Array.isArray(messages) || !messages.length) {
     return res.status(400).json({ message: 'messages array is required' });
   }
 
-  const lastUserText = messages[messages.length - 1].content || '';
-  const aiInfo = getClient();
-
-  if (!aiInfo) {
-    const fallback = await localResumeMatcher(lastUserText);
-    return res.json({
-      reply: fallback.reply,
-      jobs: fallback.jobs,
-      history: [...messages, { role: 'assistant', content: fallback.reply }],
-    });
-  }
-
   try {
-    if (aiInfo.provider === 'gemini') {
-      const modelsToTry = [aiInfo.modelName, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
-      let lastError = null;
+    const model = getModel(client);
+    const contents = toGeminiContents(messages);
 
-      for (const modelName of [...new Set(modelsToTry)]) {
-        try {
-          const model = aiInfo.sdk.getGenerativeModel({
-            model: modelName,
-            systemInstruction: SYSTEM_PROMPT,
-            tools: [searchJobsToolGemini],
-          });
+    let result = await model.generateContent({ contents });
+    let response = result.response;
+    let jobs = [];
 
-          // Format previous history except last message
-          const history = formatGeminiHistory(messages.slice(0, -1));
-          const chat = model.startChat({ history });
+    contents.push({ role: 'model', parts: response.candidates[0].content.parts });
 
-          let lastText = typeof lastUserText === 'string' ? lastUserText : JSON.stringify(lastUserText);
-          let result = await chat.sendMessage(lastText);
-          let jobs = [];
+    const functionCalls = response.functionCalls();
+    if (functionCalls && functionCalls.length) {
+      const call = functionCalls.find((c) => c.name === 'search_jobs');
+      if (call) {
+        jobs = await runJobSearch(call.args || {});
+        contents.push({
+          role: 'function',
+          parts: [{ functionResponse: { name: 'search_jobs', response: jobsToFunctionResponsePayload(jobs) } }],
+        });
 
-          const functionCalls = result.response.functionCalls();
-          if (functionCalls && functionCalls.length > 0) {
-            const call = functionCalls.find((c) => c.name === 'search_jobs');
-            if (call) {
-              jobs = await runJobSearch(call.args || {});
-              const toolResult = jobs.map((j) => ({
-                id: j._id,
-                title: j.title,
-                company: j.companyName,
-                location: j.location,
-                jobType: j.jobType,
-                skills: j.skillsRequired,
-                salary: j.salary,
-                description: j.description,
-              }));
-
-              result = await chat.sendMessage([
-                {
-                  functionResponse: {
-                    name: 'search_jobs',
-                    response: { jobs: toolResult },
-                  },
-                },
-              ]);
-            }
-          } else {
-            // If Gemini didn't invoke search_jobs automatically, run search with lastUserText
-            jobs = await runJobSearch({ keywords: lastText });
-          }
-
-          const replyText = result.response.text();
-          return res.json({
-            reply: replyText || "Here are the top jobs matched for your profile:",
-            jobs,
-            history: [...messages, { role: 'assistant', content: replyText }],
-          });
-        } catch (err) {
-          console.warn(`Model ${modelName} attempt failed:`, err.message);
-          lastError = err;
-        }
+        result = await model.generateContent({ contents });
+        response = result.response;
+        contents.push({ role: 'model', parts: response.candidates[0].content.parts });
       }
-
-      // If all Gemini model attempts hit rate limits / 429, fall back to local smart matcher
-      console.log('Falling back to local intelligent resume matcher due to API limit');
-      const fallback = await localResumeMatcher(lastUserText);
-      return res.json({
-        reply: fallback.reply,
-        jobs: fallback.jobs,
-        history: [...messages, { role: 'assistant', content: fallback.reply }],
-      });
     }
-  } catch (err) {
-    console.error('Fatal AI error:', err);
-    const fallback = await localResumeMatcher(lastUserText);
-    return res.json({
-      reply: fallback.reply,
-      jobs: fallback.jobs,
-      history: [...messages, { role: 'assistant', content: fallback.reply }],
+
+    res.json({
+      reply: response.text() || "Here's what I found:",
+      jobs,
+      history: contents,
     });
+  } catch (err) {
+    res.status(500).json({ message: friendlyAiError(err) });
   }
 });
 
-// Local Intelligent ATS Analyzer
-function localATSAnalyzer(resumeText = '', jobTitle = '', jobDescription = '') {
-  const textLower = resumeText.toLowerCase();
-  const targetText = `${jobTitle} ${jobDescription}`.toLowerCase();
-
-  const commonKeywords = [
-    'react', 'typescript', 'javascript', 'node.js', 'node', 'express', 'python', 'java',
-    'sql', 'mongodb', 'postgresql', 'aws', 'docker', 'kubernetes', 'git', 'rest api',
-    'graphql', 'tailwind', 'html', 'css', 'redux', 'next.js', 'ci/cd', 'agile',
-    'system design', 'microservices', 'unit testing', 'leadership', 'communication'
-  ];
-
-  const targetKeywords = commonKeywords.filter(k => targetText.includes(k));
-  const foundKeywords = targetKeywords.filter(k => textLower.includes(k));
-  const missingKeywords = targetKeywords.filter(k => !textLower.includes(k));
-
-  if (targetKeywords.length === 0) {
-    commonKeywords.slice(0, 10).forEach(k => {
-      if (textLower.includes(k)) foundKeywords.push(k);
-      else missingKeywords.push(k);
+// @route   POST /api/ai/chat/stream
+// Same conversation contract as /chat, but streams the reply as it's
+// generated instead of waiting for the full response.
+//
+// Response is newline-delimited JSON (NDJSON), one event object per line:
+//   {"type":"text","delta":"..."}     — append this to the visible reply
+//   {"type":"status","message":"..."}  — a transient status line (e.g. "Searching…")
+//   {"type":"done","jobs":[...],"history":[...]}  — final payload, stream ends
+//   {"type":"error","message":"..."}    — something went wrong mid-stream
+router.post('/chat/stream', async (req, res) => {
+  const client = getClient();
+  if (!client) {
+    return res.status(503).json({
+      message: 'The AI assistant is not configured yet — set GEMINI_API_KEY in .env to enable it.',
     });
   }
 
-  const actionVerbs = ['developed', 'built', 'implemented', 'designed', 'optimized', 'managed', 'created', 'led', 'architected', 'enhanced', 'integrated', 'scaled'];
-  const foundVerbs = actionVerbs.filter(v => textLower.includes(v));
-
-  const sections = ['experience', 'education', 'skills', 'projects', 'summary'];
-  const foundSections = sections.filter(s => textLower.includes(s));
-
-  const keywordMatch = Math.min(100, Math.round((foundKeywords.length / Math.max(1, targetKeywords.length || 8)) * 100) + 30);
-  const skillsCoverage = Math.min(100, Math.round((foundKeywords.length / Math.max(1, (foundKeywords.length + missingKeywords.length))) * 100));
-  const formattingStructure = Math.min(100, Math.round((foundSections.length / sections.length) * 100) + 20);
-  const impactActionVerbs = Math.min(100, Math.round((foundVerbs.length / 5) * 100) + 30);
-
-  const overallScore = Math.min(98, Math.round(
-    (keywordMatch * 0.35) + (skillsCoverage * 0.30) + (formattingStructure * 0.15) + (impactActionVerbs * 0.20)
-  ));
-
-  const recommendations = [];
-  if (missingKeywords.length > 0) {
-    recommendations.push(`Add key missing industry terms: ${missingKeywords.slice(0, 5).join(', ')}.`);
-  }
-  if (foundVerbs.length < 3) {
-    recommendations.push('Incorporate strong action verbs like "built", "implemented", "optimized", and "architected".');
-  }
-  if (foundSections.length < 4) {
-    recommendations.push('Ensure your resume contains clear headings for Experience, Education, Skills, and Projects.');
-  }
-  if (!/\d+%|\$\d+|\d+x|\d+ users/i.test(resumeText)) {
-    recommendations.push('Add quantifiable metrics to your project achievements (e.g. "Reduced load time by 40%").');
-  }
-  if (recommendations.length === 0) {
-    recommendations.push('Your resume is well-structured! Consider tailoring your summary to closely reflect the job title.');
+  const { messages } = req.body;
+  if (!Array.isArray(messages) || !messages.length) {
+    return res.status(400).json({ message: 'messages array is required' });
   }
 
-  const cleanTitle = jobTitle.trim() || 'Software Engineer';
-  const tailoredSummary = `Results-driven ${cleanTitle} proficient in ${foundKeywords.slice(0, 4).join(', ') || 'modern software engineering'}. Experienced in designing scalable web solutions, optimizing code performance, and driving cross-functional project success.`;
-
-  return {
-    overallScore,
-    categoryScores: {
-      keywordMatch,
-      skillsCoverage,
-      formattingStructure,
-      impactActionVerbs,
-    },
-    foundKeywords: [...new Set(foundKeywords)],
-    missingKeywords: [...new Set(missingKeywords)],
-    recommendations,
-    tailoredSummary,
-  };
-}
-
-// @route POST /api/ai/ats-score
-router.post('/ats-score', async (req, res) => {
-  const { resumeText = '', jobTitle = '', jobDescription = '' } = req.body;
-  if (!resumeText.trim()) {
-    return res.status(400).json({ message: 'resumeText is required for ATS scoring' });
-  }
-
-  const fallbackResult = localATSAnalyzer(resumeText, jobTitle, jobDescription);
-  const aiInfo = getClient();
-
-  if (!aiInfo) {
-    return res.json(fallbackResult);
-  }
+  res.writeHead(200, {
+    'Content-Type': 'application/x-ndjson; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'Transfer-Encoding': 'chunked',
+  });
+  const emit = (obj) => res.write(JSON.stringify(obj) + '\n');
 
   try {
-    if (aiInfo.provider === 'gemini') {
-      const model = aiInfo.sdk.getGenerativeModel({ model: 'gemini-2.5-flash' });
-      const prompt = `Analyze this resume against the target job role. Return ONLY a valid JSON object matching this structure:
-{
-  "overallScore": number (0-100),
-  "categoryScores": {
-    "keywordMatch": number (0-100),
-    "skillsCoverage": number (0-100),
-    "formattingStructure": number (0-100),
-    "impactActionVerbs": number (0-100)
-  },
-  "foundKeywords": [array of string keywords found],
-  "missingKeywords": [array of string keywords missing],
-  "recommendations": [array of string actionable advice],
-  "tailoredSummary": string (a 2-sentence optimized professional summary)
-}
+    const model = getModel(client);
+    const contents = toGeminiContents(messages);
+    let jobs = [];
 
-Target Job Title: ${jobTitle || 'Software Engineer'}
-Target Job Description: ${jobDescription || 'Standard software engineering role'}
-Resume Content:
-${resumeText}`;
+    // --- First turn: stream text live; Gemini may ask a question or go
+    // straight to a function call if it already has enough info. ---
+    let streamResult = await model.generateContentStream({ contents });
+    for await (const chunk of streamResult.stream) {
+      const delta = chunk.text();
+      if (delta) emit({ type: 'text', delta });
+    }
+    let aggregated = await streamResult.response;
+    contents.push({ role: 'model', parts: aggregated.candidates[0].content.parts });
 
-      const result = await model.generateContent(prompt);
-      const rawText = result.response.text();
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        return res.json(parsed);
+    const functionCalls = aggregated.functionCalls();
+    if (functionCalls && functionCalls.length) {
+      const call = functionCalls.find((c) => c.name === 'search_jobs');
+      if (call) {
+        emit({ type: 'status', message: 'Searching real listings…' });
+        jobs = await runJobSearch(call.args || {});
+        contents.push({
+          role: 'function',
+          parts: [{ functionResponse: { name: 'search_jobs', response: jobsToFunctionResponsePayload(jobs) } }],
+        });
+
+        // --- Second turn: stream the final, results-aware reply live too. ---
+        streamResult = await model.generateContentStream({ contents });
+        for await (const chunk of streamResult.stream) {
+          const delta = chunk.text();
+          if (delta) emit({ type: 'text', delta });
+        }
+        aggregated = await streamResult.response;
+        contents.push({ role: 'model', parts: aggregated.candidates[0].content.parts });
       }
     }
-  } catch (err) {
-    console.warn('Gemini ATS scoring fallback to local analyzer:', err.message);
-  }
 
-  return res.json(fallbackResult);
+    emit({ type: 'done', jobs, history: contents });
+    res.end();
+  } catch (err) {
+    emit({ type: 'error', message: friendlyAiError(err) });
+    res.end();
+  }
 });
 
 module.exports = router;
+
+// @route   POST /api/ai/ats-score
+// Analyze a resume against a target job using Gemini.
+router.post('/ats-score', async (req, res) => {
+  const client = getClient();
+
+  if (!client) {
+    return res.status(503).json({
+      message: 'The AI assistant is not configured yet � set GEMINI_API_KEY in .env.',
+    });
+  }
+
+  const { resumeText, jobTitle, jobDescription } = req.body;
+
+  if (!resumeText || !String(resumeText).trim()) {
+    return res.status(400).json({
+      message: 'resumeText is required',
+    });
+  }
+
+  const title = String(jobTitle || 'General Job Application').trim();
+  const description = String(jobDescription || '').trim();
+
+  const prompt = `
+Analyze this resume for ATS compatibility.
+
+TARGET JOB:
+Title: ${title}
+
+Job Description:
+${description || 'No specific job description provided. Evaluate the resume for general ATS readiness.'}
+
+RESUME:
+${String(resumeText).slice(0, 30000)}
+
+Return ONLY valid JSON matching this exact structure:
+
+{
+  "overallScore": 0,
+  "categoryScores": {
+    "keywordMatch": 0,
+    "skillsCoverage": 0,
+    "formattingStructure": 0,
+    "impactActionVerbs": 0
+  },
+  "foundKeywords": [],
+  "missingKeywords": [],
+  "recommendations": [],
+  "tailoredSummary": ""
+}
+
+Rules:
+- All scores must be integers from 0 to 100.
+- overallScore should represent the overall ATS readiness.
+- keywordMatch measures relevant keywords found in the resume.
+- skillsCoverage measures how well the resume covers required skills.
+- formattingStructure measures ATS-friendly structure and readability.
+- impactActionVerbs measures use of strong, specific action verbs and measurable achievements.
+- foundKeywords should contain relevant job keywords actually present in the resume.
+- missingKeywords should contain important job keywords absent from the resume.
+- recommendations should contain 3 to 6 practical improvements.
+- tailoredSummary should be a concise professional summary tailored to the target role.
+- Do not invent experience, education, skills, companies, or achievements.
+`;
+
+  try {
+    const model = client.getGenerativeModel({
+      model: getModelName(),
+    });
+
+    const result = await model.generateContent(prompt);
+    const text = result.response.text();
+
+    let parsed;
+
+    try {
+      const cleaned = text
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+      parsed = JSON.parse(cleaned);
+    } catch (parseError) {
+      console.error('ATS JSON parse error:', parseError);
+      console.error('Gemini ATS response:', text);
+
+      return res.status(502).json({
+        message: 'The AI returned an invalid ATS analysis. Please try again.',
+      });
+    }
+
+    const clampScore = (value) => {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return 0;
+      return Math.max(0, Math.min(100, Math.round(n)));
+    };
+
+    const atsResult = {
+      overallScore: clampScore(parsed.overallScore),
+      categoryScores: {
+        keywordMatch: clampScore(parsed.categoryScores?.keywordMatch),
+        skillsCoverage: clampScore(parsed.categoryScores?.skillsCoverage),
+        formattingStructure: clampScore(parsed.categoryScores?.formattingStructure),
+        impactActionVerbs: clampScore(parsed.categoryScores?.impactActionVerbs),
+      },
+      foundKeywords: Array.isArray(parsed.foundKeywords)
+        ? parsed.foundKeywords.map(String).slice(0, 30)
+        : [],
+      missingKeywords: Array.isArray(parsed.missingKeywords)
+        ? parsed.missingKeywords.map(String).slice(0, 30)
+        : [],
+      recommendations: Array.isArray(parsed.recommendations)
+        ? parsed.recommendations.map(String).slice(0, 10)
+        : [],
+      tailoredSummary: String(parsed.tailoredSummary || '').trim(),
+    };
+
+    return res.json(atsResult);
+  } catch (err) {
+    console.error('ATS analysis error:', err);
+
+    return res.status(500).json({
+      message: friendlyAiError(err),
+    });
+  }
+});
 

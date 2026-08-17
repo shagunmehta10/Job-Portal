@@ -11,10 +11,11 @@
   body { font-family: 'Inter', sans-serif; background:#EEE8DC; }
   .display { font-family: 'Fraunces', serif; }
   .mono { font-family: 'IBM Plex Mono', monospace; }
-  .tab.active { border-color:#D9A441; color:#1B2A4A; }
+  .tab.active { color:#1B2A4A; }
   .tab { border-color:transparent; color:#1B2A4A80; }
   .status-pill { font-family:'IBM Plex Mono', monospace; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.05em; padding:2px 8px; border-radius:2px; background:#1B2A4A1A; color:#1B2A4A; }
 </style>
+<link rel="stylesheet" href="/css/enhance.css">
 </head>
 <body class="min-h-screen">
 
@@ -31,11 +32,12 @@
 
   <main class="max-w-5xl mx-auto p-6 md:p-10">
 
-    <div class="flex gap-6 border-b border-[#1B2A4A]/10 mb-8">
-      <button data-tab="browse" class="tab active mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_browse_jobs">Browse Jobs</button>
-      <button data-tab="ai" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_ai_job_match">AI Job Match</button>
-      <button data-tab="applications" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_my_applications">My Applications</button>
-      <button data-tab="profile" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2" data-i18n="tab_my_profile">My Profile</button>
+    <div class="flex gap-6 border-b border-[#1B2A4A]/10 mb-8 enh-tabs" id="tabs-container">
+      <button data-tab="browse" class="tab active mono text-xs uppercase tracking-wide py-3" data-i18n="tab_browse_jobs">Browse Jobs</button>
+      <button data-tab="ai" class="tab mono text-xs uppercase tracking-wide py-3" data-i18n="tab_ai_job_match">AI Job Match</button>
+      <button data-tab="applications" class="tab mono text-xs uppercase tracking-wide py-3" data-i18n="tab_my_applications">My Applications</button>
+      <button data-tab="profile" class="tab mono text-xs uppercase tracking-wide py-3" data-i18n="tab_my_profile">My Profile</button>
+      <span class="enh-tab-indicator" id="tab-indicator"></span>
     </div>
 
     <section id="tab-browse">
@@ -125,6 +127,7 @@
   </main>
 
 <script src="/js/i18n.js"></script>
+<script src="/js/enhance.js"></script>
 <script>
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || 'null');
@@ -149,17 +152,29 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  const tabsContainer = document.getElementById('tabs-container');
+  const tabIndicator = document.getElementById('tab-indicator');
   const tabs = document.querySelectorAll('.tab');
+
+  function updateTabIndicator() {
+    WorkBoardEnhance.positionTabIndicator(tabsContainer, '.tab.active', tabIndicator);
+  }
+
   tabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       tabs.forEach((t) => t.classList.remove('active'));
       tab.classList.add('active');
+      updateTabIndicator();
       document.querySelectorAll('main section').forEach((s) => s.classList.add('hidden'));
       document.getElementById('tab-' + tab.dataset.tab).classList.remove('hidden');
       if (tab.dataset.tab === 'applications') loadApplications();
       if (tab.dataset.tab === 'profile') loadProfile();
     });
   });
+
+  window.addEventListener('load', updateTabIndicator);
+  window.addEventListener('resize', updateTabIndicator);
+  updateTabIndicator();
 
   let currentPage = 1;
 
@@ -194,7 +209,7 @@
         }).join('');
         const shortDesc = escapeHtml(job.description).slice(0, 140) + (job.description.length > 140 ? '…' : '');
         return (
-          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 p-5 rounded-sm flex justify-between items-start gap-4">' +
+          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 p-5 rounded-sm flex justify-between items-start gap-4 enh-lift">' +
             '<div>' +
               '<span class="mono text-xs text-[#D9A441]">' + String((currentPage - 1) * 6 + i + 1).padStart(2, '0') + '</span>' +
               '<h3 class="display text-xl text-[#1B2A4A] mt-1">' + escapeHtml(job.title) + '</h3>' +

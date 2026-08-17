@@ -20,7 +20,7 @@ job-portal/
 ├── utils/
 │   ├── sendEmail.js             # Nodemailer wrapper (logs to console if no SMTP set)
 │   ├── upload.js                 # Multer config for resumes/avatars/logos
-│   ├── aiClient.js                # Anthropic SDK wrapper for the AI assistant
+│   ├── geminiClient.js               # Google Gemini SDK wrapper for the AI assistant
 │   └── seed.js                     # Creates the one admin account (npm run seed)
 ├── routes/
 │   ├── authRoutes.js            # register / login / me / forgot / reset password
@@ -28,7 +28,7 @@ job-portal/
 │   ├── applicationRoutes.js      # apply, candidate dashboard, employer ATS, status updates
 │   ├── userRoutes.js              # candidate profile + resume/avatar, employer company profile + logo
 │   ├── adminRoutes.js              # platform stats for the admin dashboard
-│   └── aiRoutes.js                  # conversational job-recommendation assistant (Claude + tool use)
+│   └── aiRoutes.js                  # conversational job-recommendation assistant (Gemini + function calling)
 ├── uploads/                    # local file storage (resumes, avatars, logos)
 └── public/
     ├── index.html                # Login (role-aware redirect, language switcher)
@@ -67,7 +67,7 @@ Key values to set in `.env`:
 MONGO_URI=mongodb://127.0.0.1:27017/job-portal
 JWT_SECRET=some_long_random_string
 CLIENT_URL=http://localhost:5000
-ANTHROPIC_API_KEY=sk-ant-...   # optional — powers the AI Job Match tab
+GEMINI_API_KEY=...   # optional — powers the AI Job Match feature, free tier
 ```
 
 Email is **optional for local dev** — if `SMTP_HOST`/`SMTP_USER` are left
@@ -76,10 +76,14 @@ console instead of actually sent, so you can still test the full flow.
 To send real emails, fill in SMTP creds (Gmail App Password, SendGrid,
 Mailtrap, etc).
 
-The AI assistant is also optional — get a key at
-[console.anthropic.com](https://console.anthropic.com) and put it in
-`ANTHROPIC_API_KEY`. Without it, the "AI Job Match" tab returns a clear
-"not configured" message instead of erroring.
+The AI assistant is also optional, and runs on **Google Gemini's free tier**
+— no credit card, no expiring credits. Get a key at
+[aistudio.google.com/apikey](https://aistudio.google.com/apikey) and put it
+in `GEMINI_API_KEY`. Without it, the "AI Job Match" feature returns a clear
+"not configured" message instead of erroring. If you ever get a "model not
+found" error, Google renames/retires free models more often than most
+providers — open AI Studio, check the current free Flash model name, and
+update `GEMINI_MODEL` in `.env` to match.
 
 ## 4. Run MongoDB locally (skip if using Atlas)
 
@@ -197,13 +201,17 @@ Authorization: Bearer <token from login/register response>
   to swap for cursor-based pagination later if you want to build that upgrade.
 - **AI Job Match**: two endpoints — `/api/ai/chat` (single response) and
   `/api/ai/chat/stream` (NDJSON streaming, used by the UI) — both built on
-  Claude's tool-use feature. The model asks short follow-up questions
-  (role/skills, location, job type, salary), then calls a `search_jobs` tool
-  that runs a real MongoDB query — it never invents listings, only describes
-  what's actually on the board. The streaming version pushes reply tokens to
-  the browser as they're generated (via a floating chat widget on every page,
-  plus a full tab on the candidate dashboard), so it feels closer to a live
-  conversation than a "type, wait, get a wall of text" form.
+  Google Gemini's free tier and its function-calling feature. The model asks
+  short follow-up questions (role/skills, location, job type, salary), then
+  calls a `search_jobs` function that runs a real MongoDB query — it never
+  invents listings, only describes what's actually on the board. The
+  streaming version pushes reply tokens to the browser as they're generated
+  (via a floating chat widget on every page, plus a full tab on the
+  candidate dashboard), so it feels closer to a live conversation than a
+  "type, wait, get a wall of text" form. Swapping providers again later
+  (e.g. to Claude, or a self-hosted model) means editing `utils/geminiClient.js`
+  and the request/response shape in `aiRoutes.js` — the frontend just talks
+  NDJSON and doesn't care what's behind it.
 - **Language support**: a lightweight i18n engine (`public/js/i18n.js`, no
   build step) with translation files for English + 21 of the 22 languages in
   the Indian Constitution's 8th Schedule (see caveat below for the one

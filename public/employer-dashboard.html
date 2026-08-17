@@ -11,10 +11,11 @@
   body { font-family: 'Inter', sans-serif; background:#EEE8DC; }
   .display { font-family: 'Fraunces', serif; }
   .mono { font-family: 'IBM Plex Mono', monospace; }
-  .tab.active { border-color:#D9A441; color:#1B2A4A; }
+  .tab.active { color:#1B2A4A; }
   .tab { border-color:transparent; color:#1B2A4A80; }
   .status-select { font-family:'IBM Plex Mono', monospace; font-size:0.7rem; text-transform:uppercase; }
 </style>
+<link rel="stylesheet" href="/css/enhance.css">
 </head>
 <body class="min-h-screen">
 
@@ -31,10 +32,11 @@
 
   <main class="max-w-5xl mx-auto p-6 md:p-10">
 
-    <div class="flex gap-6 border-b border-[#1B2A4A]/10 mb-8">
-      <button data-tab="post" class="tab active mono text-xs uppercase tracking-wide py-3 border-b-2">Post a Job</button>
-      <button data-tab="myjobs" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2">My Jobs & Applicants</button>
-      <button data-tab="company" class="tab mono text-xs uppercase tracking-wide py-3 border-b-2">Company Profile</button>
+    <div class="flex gap-6 border-b border-[#1B2A4A]/10 mb-8 enh-tabs" id="tabs-container">
+      <button data-tab="post" class="tab active mono text-xs uppercase tracking-wide py-3">Post a Job</button>
+      <button data-tab="myjobs" class="tab mono text-xs uppercase tracking-wide py-3">My Jobs & Applicants</button>
+      <button data-tab="company" class="tab mono text-xs uppercase tracking-wide py-3">Company Profile</button>
+      <span class="enh-tab-indicator" id="tab-indicator"></span>
     </div>
 
     <!-- Post a job -->
@@ -79,7 +81,7 @@
           <input id="job-skills" class="w-full border-b-2 border-[#1B2A4A]/20 bg-transparent py-2 outline-none focus:border-[#D9A441] text-[#1B2A4A]" placeholder="Node.js, MongoDB, AWS" />
         </div>
 
-        <button type="submit" class="mono text-xs uppercase tracking-wider bg-[#1B2A4A] text-[#EEE8DC] px-4 py-2 rounded-sm hover:bg-[#26365e]">Publish Job</button>
+        <button type="submit" class="mono text-xs uppercase tracking-wider bg-[#1B2A4A] text-[#EEE8DC] px-4 py-2 rounded-sm hover:bg-[#26365e] enh-shine">Publish Job</button>
         <p id="job-status" class="mono text-xs text-[#1B2A4A]/60"></p>
       </form>
     </section>
@@ -123,6 +125,7 @@
   </main>
 
 <script src="/js/i18n.js"></script>
+<script src="/js/enhance.js"></script>
 <script>
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || 'null');
@@ -148,17 +151,29 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  const tabsContainer = document.getElementById('tabs-container');
+  const tabIndicator = document.getElementById('tab-indicator');
   const tabs = document.querySelectorAll('.tab');
+
+  function updateTabIndicator() {
+    WorkBoardEnhance.positionTabIndicator(tabsContainer, '.tab.active', tabIndicator);
+  }
+
   tabs.forEach(function (tab) {
     tab.addEventListener('click', function () {
       tabs.forEach(function (t) { t.classList.remove('active'); });
       tab.classList.add('active');
+      updateTabIndicator();
       document.querySelectorAll('main section').forEach(function (s) { s.classList.add('hidden'); });
       document.getElementById('tab-' + tab.dataset.tab).classList.remove('hidden');
       if (tab.dataset.tab === 'myjobs') loadMyJobs();
       if (tab.dataset.tab === 'company') loadCompanyProfile();
     });
   });
+
+  window.addEventListener('load', updateTabIndicator);
+  window.addEventListener('resize', updateTabIndicator);
+  updateTabIndicator();
 
   // ---------- Post a job ----------
   document.getElementById('job-form').addEventListener('submit', async function (e) {
@@ -210,7 +225,7 @@
 
       list.innerHTML = jobs.map(function (job) {
         return (
-          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-5">' +
+          '<div class="bg-[#FBF8F2] border border-[#1B2A4A]/10 rounded-sm p-5 enh-lift">' +
             '<div class="flex justify-between items-start">' +
               '<div>' +
                 '<h3 class="display text-lg text-[#1B2A4A]">' + escapeHtml(job.title) + '</h3>' +

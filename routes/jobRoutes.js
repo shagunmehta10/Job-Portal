@@ -96,31 +96,15 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// @route   POST /api/jobs  (protected — employers & admins)
-router.post('/', async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    return protect(req, res, () => {
-      authorize('employer', 'admin')(req, res, async () => {
-        try {
-          const job = await Job.create({ ...req.body, postedBy: req.user.id });
-          return res.status(201).json(job);
-        } catch (err) {
-          return res.status(400).json({ message: 'Could not create job', error: err.message });
-        }
-      });
-    });
-  }
-
-  // Public/demo creation fallback
+// @route   POST /api/jobs  (protected — employers only)
+router.post('/', protect, authorize('employer'), async (req, res) => {
   try {
-    const job = await Job.create(req.body);
+    const job = await Job.create({ ...req.body, postedBy: req.user.id });
     res.status(201).json(job);
   } catch (err) {
     res.status(400).json({ message: 'Could not create job', error: err.message });
   }
 });
-
 
 // @route   PUT /api/jobs/:id  (protected — only the employer who posted it)
 router.put('/:id', protect, authorize('employer'), async (req, res) => {

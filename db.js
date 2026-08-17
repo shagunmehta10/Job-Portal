@@ -10,12 +10,9 @@ const connectDB = async () => {
     console.log(`MongoDB connected: ${mongoose.connection.host}`);
   } catch (err) {
     console.error(`MongoDB connection error: ${err.message}`);
-    // Exit process only in local development, avoid crashing Vercel module load
-    if (!process.env.VERCEL) {
-      process.exit(1);
-    }
+    // Exit the process — the app can't run without a database.
+    process.exit(1);
   }
 };
 
 module.exports = connectDB;
-

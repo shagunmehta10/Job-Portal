@@ -1,4 +1,4 @@
-import React from "react";
+﻿import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Briefcase, 
@@ -44,6 +44,40 @@ import { Card } from "@/components/ui/card";
 import { Spotlight } from "@/components/ui/spotlight";
 import { PromptInputBox } from "@/components/ui/ai-prompt-box";
 
+async function extractPdfText(file: File): Promise<string> {
+  const pdfjsLib = await import("pdfjs-dist/legacy/build/pdf.mjs");
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+    "pdfjs-dist/legacy/build/pdf.worker.mjs",
+    import.meta.url
+  ).toString();
+
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+
+  const pdf = await pdfjsLib.getDocument({
+    data: bytes,
+  }).promise;
+
+  const pages: string[] = [];
+
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    const page = await pdf.getPage(pageNumber);
+    const textContent = await page.getTextContent();
+
+    const pageText = textContent.items
+      .map((item: any) => ("str" in item ? item.str : ""))
+      .join(" ");
+
+    pages.push(pageText);
+  }
+
+  return pages
+    .join("\n\n")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 interface JobType {
   _id: string;
   title: string;
@@ -77,7 +111,7 @@ interface ATSResult {
   tailoredSummary: string;
 }
 
-// PDF & Text File Reader Helper — handles raw PDF bytes cleanly
+// PDF & Text File Reader Helper â€” handles raw PDF bytes cleanly
 function parsePDFText(rawText: string): string {
   let cleaned = rawText
     .replace(/%PDF-[\d.]+/g, "")
@@ -158,7 +192,7 @@ export default function App() {
   const [chatMessages, setChatMessages] = React.useState<Array<{ role: string; text: string; jobs?: JobType[] }>>([
     {
       role: "assistant",
-      text: "👋 Hi! I'm your WorkBoard AI Career Assistant powered by Gemini. Tell me what role, skills, or location you're aiming for, and I'll match you with live openings!",
+      text: "ðŸ‘‹ Hi! I'm your WorkBoard AI Career Assistant powered by Gemini. Tell me what role, skills, or location you're aiming for, and I'll match you with live openings!",
     },
   ]);
   const [aiLoading, setAiLoading] = React.useState(false);
@@ -300,6 +334,14 @@ export default function App() {
       });
 
       const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(
+          data?.message ||
+          `ATS analysis failed with status ${res.status}`
+        );
+      }
+
       setAtsResult(data);
     } catch (err) {
       console.error("ATS analysis error:", err);
@@ -328,20 +370,50 @@ export default function App() {
     }
   };
 
-  const handleAtsFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const content = event.target?.result as string;
-        if (content) {
-          const text = file.name.endsWith(".pdf") || content.includes("%PDF")
-            ? parsePDFText(content)
-            : content;
-          setAtsResumeText(text);
-        }
-      };
-      reader.readAsText(file);
+  const handleAtsFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    setAtsLoading(true);
+    setAtsResult(null);
+
+    try {
+      let text = "";
+
+      const isPdf =
+        file.type === "application/pdf" ||
+        file.name.toLowerCase().endsWith(".pdf");
+
+      if (isPdf) {
+        text = await extractPdfText(file);
+      } else {
+        text = await file.text();
+      }
+
+      if (!text.trim()) {
+        throw new Error(
+          "No readable text was found in this file. Please upload a text-based PDF."
+        );
+      }
+
+      setAtsResumeText(text);
+
+      console.log(
+        `Resume extracted successfully: ${text.length} characters`
+      );
+    } catch (error) {
+      console.error("Resume extraction error:", error);
+
+      setAtsResumeText("");
+
+      alert(
+        "Could not read this resume. Please upload a normal text-based PDF or TXT file."
+      );
+    } finally {
+      setAtsLoading(false);
     }
   };
 
@@ -445,7 +517,7 @@ export default function App() {
     if (!sal || (!sal.min && !sal.max)) return "Competitive";
     const minL = (sal.min / 100000).toFixed(1);
     const maxL = (sal.max / 100000).toFixed(1);
-    return `₹${minL}L - ₹${maxL}L / yr`;
+    return `â‚¹${minL}L - â‚¹${maxL}L / yr`;
   };
 
   // =========================================================================
@@ -510,14 +582,14 @@ export default function App() {
                   onClick={() => quickDemoLogin("candidate")}
                   className="px-3 py-2 bg-purple-950/70 hover:bg-purple-900/80 border border-purple-500/40 text-purple-200 text-xs font-semibold rounded-xl transition-all"
                 >
-                  👤 Enter as Candidate
+                  ðŸ‘¤ Enter as Candidate
                 </button>
                 <button
                   type="button"
                   onClick={() => quickDemoLogin("employer")}
                   className="px-3 py-2 bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/40 text-indigo-200 text-xs font-semibold rounded-xl transition-all"
                 >
-                  👔 Enter as Employer / Admin
+                  ðŸ‘” Enter as Employer / Admin
                 </button>
               </div>
             </div>
@@ -632,7 +704,7 @@ export default function App() {
                     <input
                       required
                       type="password"
-                      placeholder="••••••••"
+                      placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
                       value={authForm.password}
                       onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
                       className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#161826] border border-[#26283b] text-sm text-white focus:outline-none focus:border-purple-500"
@@ -897,7 +969,7 @@ export default function App() {
                       <div className="flex justify-between items-start">
                         <div>
                           <h4 className="font-bold text-white text-base">{job.title}</h4>
-                          <p className="text-xs text-purple-300">{job.companyName} • {job.location}</p>
+                          <p className="text-xs text-purple-300">{job.companyName} â€¢ {job.location}</p>
                         </div>
                         <span className="px-2.5 py-1 rounded-full text-[10px] font-mono bg-emerald-950 text-emerald-300 border border-emerald-500/30">
                           Active
@@ -1180,7 +1252,7 @@ export default function App() {
                     <textarea
                       rows={12}
                       value={atsResumeText}
-                      onChange={(e) => setAtsResumeText(e.target.value)}
+                      onChange={(e) => { setAtsResumeText(e.target.value); setAtsResult(null); }}
                       placeholder="Paste your resume text here or make direct edits to see your ATS score update in real-time..."
                       className="w-full p-3.5 rounded-xl bg-[#141620] border border-[#292b3a] text-xs text-gray-200 font-mono leading-relaxed focus:outline-none focus:border-purple-500"
                     />
@@ -1209,10 +1281,10 @@ export default function App() {
                           </span>
                           <h3 className="text-2xl font-extrabold text-white">
                             {atsResult.overallScore >= 80
-                              ? "Excellent ATS Alignment! 🎉"
+                              ? "Excellent ATS Alignment! ðŸŽ‰"
                               : atsResult.overallScore >= 60
-                              ? "Good Match — Easy Fixes Available 📈"
-                              : "Needs Optimization ⚠️"}
+                              ? "Good Match â€” Easy Fixes Available ðŸ“ˆ"
+                              : "Needs Optimization âš ï¸"}
                           </h3>
                           <p className="text-xs text-gray-400 max-w-sm">
                             Calculated across keyword density, skills coverage, action verbs, and document formatting.
@@ -1299,7 +1371,7 @@ export default function App() {
                           <div className="flex flex-wrap gap-1.5">
                             {atsResult.foundKeywords.map((k, i) => (
                               <span key={i} className="px-2.5 py-1 rounded-md text-[11px] bg-emerald-950/60 text-emerald-300 border border-emerald-500/30">
-                                ✓ {k}
+                                âœ“ {k}
                               </span>
                             ))}
                           </div>
@@ -1438,7 +1510,7 @@ export default function App() {
                             >
                               <div>
                                 <p className="font-bold text-white">{j.title}</p>
-                                <p className="text-gray-400">{j.companyName} • {j.location}</p>
+                                <p className="text-gray-400">{j.companyName} â€¢ {j.location}</p>
                               </div>
                               <button
                                 onClick={() => setSelectedJob(j)}
@@ -1485,7 +1557,7 @@ export default function App() {
                       className="p-6 rounded-2xl bg-[#111217] border border-[#22242c] space-y-4"
                     >
                       <h3 className="font-bold text-white text-lg">{job.title}</h3>
-                      <p className="text-xs text-gray-400">{job.companyName} • {job.location}</p>
+                      <p className="text-xs text-gray-400">{job.companyName} â€¢ {job.location}</p>
                       <button
                         onClick={() => setSelectedJob(job)}
                         className="w-full py-2 bg-purple-600 text-white text-xs font-medium rounded-xl hover:bg-purple-500"
@@ -1546,7 +1618,7 @@ export default function App() {
               <>
                 <div>
                   <h3 className="text-xl font-bold text-white">{selectedJob.title}</h3>
-                  <p className="text-xs text-purple-300">{selectedJob.companyName} • {selectedJob.location}</p>
+                  <p className="text-xs text-purple-300">{selectedJob.companyName} â€¢ {selectedJob.location}</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#1c1e2a] border border-[#2a2c3e] space-y-2 text-xs text-gray-300">
@@ -1765,3 +1837,7 @@ export default function App() {
     </div>
   );
 }
+
+
+
+
