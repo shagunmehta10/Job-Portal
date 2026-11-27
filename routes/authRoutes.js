@@ -1,4 +1,4 @@
-// routes/authRoutes.js
+﻿// routes/authRoutes.js
 // Registration, login, "who am I", and the forgot/reset password flow.
 
 const express = require('express');
@@ -35,7 +35,7 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'Name, email and password are required' });
     }
 
-    // Admin accounts are never created through the public form — only
+    // Admin accounts are never created through the public form â€” only
     // 'candidate' or 'employer' are allowed here. Promote to admin later
     // directly in the database, or via the seed script.
     const allowedRoles = ['candidate', 'employer'];
@@ -98,7 +98,7 @@ router.get('/me', protect, async (req, res) => {
 
 // @route   POST /api/auth/forgot-password
 // Generates a one-time, time-limited reset token, emails a link containing
-// it, and stores only a HASH of the token (never the raw token) in Mongo —
+// it, and stores only a HASH of the token (never the raw token) in Mongo â€”
 // so a database leak alone can't be used to reset accounts.
 router.post('/forgot-password', async (req, res) => {
   try {
@@ -120,7 +120,7 @@ router.post('/forgot-password', async (req, res) => {
     user.resetPasswordExpire = Date.now() + 30 * 60 * 1000; // 30 minutes
     await user.save({ validateBeforeSave: false });
 
-    const resetUrl = `${process.env.CLIENT_URL || 'http://localhost:5000'}/reset-password.html?token=${rawToken}&email=${encodeURIComponent(user.email)}`;
+    const resetUrl = `${process.env.CLIENT_URL || 'http://localhost:5173'}/reset-password.html?token=${rawToken}&email=${encodeURIComponent(user.email)}`;
 
     await sendEmail({
       to: user.email,
@@ -167,10 +167,11 @@ router.post('/reset-password', async (req, res) => {
     user.resetPasswordExpire = undefined;
     await user.save();
 
-    res.json({ message: 'Password updated — you can now log in.' });
+    res.json({ message: 'Password updated â€” you can now log in.' });
   } catch (err) {
     res.status(500).json({ message: 'Could not reset password', error: err.message });
   }
 });
 
 module.exports = router;
+

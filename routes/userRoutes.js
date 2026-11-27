@@ -4,12 +4,76 @@
 
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const Application = require('../models/Application');
 const User = require('../models/User');
 const Job = require('../models/job');
 const { protect, authorize } = require('../middleware/auth');
 const { resumeUpload, avatarUpload, logoUpload } = require('../utils/upload');
 
 const router = express.Router();
+
+
+/**
+ * Authenticated resume download.
+ * Candidates can access their own resume.
+ * Employers can access resumes only for applicants to their own jobs.
+ * Admins can access resumes for administration.
+ */
+router.get('/resume/:candidateId', protect, async (req, res) => {
+  try {
+    const candidate = await User.findOne({
+      _id: req.params.candidateId,
+      role: 'candidate'
+    });
+
+    if (!candidate) {
+      return res.status(404).json({ message: 'Candidate not found' });
+    }
+
+    let allowed = req.user.role === 'admin';
+
+    if (req.user.role === 'candidate') {
+      allowed = candidate._id.toString() === req.user.id;
+    }
+
+    if (req.user.role === 'employer') {
+      const applications = await Application.find({
+        candidate: candidate._id
+      }).populate('job', 'postedBy');
+
+      allowed = applications.some(
+        (application) =>
+          application.job &&
+          application.job.postedBy.toString() === req.user.id
+      );
+    }
+
+    if (!allowed) {
+      return res.status(403).json({ message: 'You are not allowed to access this resume' });
+    }
+
+    const storedPath = candidate.candidateProfile?.resumeUrl;
+    if (!storedPath) {
+      return res.status(404).json({ message: 'Resume not found' });
+    }
+
+    const filename = path.basename(storedPath);
+    if (!filename.startsWith(candidate._id.toString() + '-')) {
+      return res.status(400).json({ message: 'Invalid resume file reference' });
+    }
+
+    const filePath = path.join(__dirname, '..', 'uploads', 'resumes', filename);
+
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ message: 'Resume file is unavailable' });
+    }
+
+    res.download(filePath, 'resume.pdf');
+  } catch (err) {
+    res.status(500).json({ message: 'Could not download resume' });
+  }
+});
 
 // ---------- Candidate profile ----------
 
@@ -51,10 +115,11 @@ router.post(
   resumeUpload.single('resume'),
   async (req, res) => {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
-    const resumeUrl = `/uploads/resumes/${req.file.filename}`;
+    const storedResumePath = `/uploads/resumes/${req.file.filename}`;
+    const resumeUrl = `/api/users/resume/${req.user.id}`;
     const user = await User.findByIdAndUpdate(
       req.user.id,
-      { $set: { 'candidateProfile.resumeUrl': resumeUrl } },
+      { $set: { 'candidateProfile.resumeUrl': storedResumePath } },
       { new: true }
     );
     res.json({ resumeUrl, user });

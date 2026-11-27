@@ -6,6 +6,8 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
 const connectDB = require('./db');
@@ -18,6 +20,7 @@ const adminRoutes = require('./routes/adminRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Make sure upload folders exist even on a fresh clone (they're empty so Git
 // won't track them).
@@ -26,21 +29,49 @@ const app = express();
 });
 
 // --- Middleware ---
-app.use(cors());
+app.use(helmet());
+
+const allowedOrigins = [
+  'http://localhost:5173',
+  process.env.FRONTEND_URL
+].filter(Boolean);
+
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Origin not allowed by CORS'));
+  }
+}));
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false
+});
+
+const aiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // --- Static frontend + uploaded files ---
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads/avatars', express.static(path.join(__dirname, 'uploads', 'avatars')));
+app.use('/uploads/logos', express.static(path.join(__dirname, 'uploads', 'logos')));
 
 // --- API routes ---
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/jobs', jobRoutes);
 app.use('/api/applications', applicationRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/admin', adminRoutes);
-app.use('/api/ai', aiRoutes);
+app.use('/api/ai', aiLimiter, aiRoutes);
 
 // Simple health check
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
@@ -55,10 +86,6 @@ app.use((err, req, res, next) => {
 });
 
 // Fallback: send index.html for any non-API, non-upload route.
-app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
 
 const PORT = process.env.PORT || 5000;
 
@@ -67,4 +94,5 @@ connectDB().then(() => {
     console.log(`Job Portal server running at http://localhost:${PORT}`);
   });
 });
+
 

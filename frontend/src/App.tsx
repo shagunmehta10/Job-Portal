@@ -151,6 +151,12 @@ export default function App() {
   });
   const [authError, setAuthError] = React.useState<string>("");
   const [authLoading, setAuthLoading] = React.useState<boolean>(false);
+  const [passwordMode, setPasswordMode] = React.useState<"none" | "forgot" | "reset">("none");
+  const [passwordNotice, setPasswordNotice] = React.useState("");
+  const [resetToken, setResetToken] = React.useState("");
+  const [resetEmail, setResetEmail] = React.useState("");
+  const [newPassword, setNewPassword] = React.useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = React.useState("");
 
   // App Data State
   const [jobs, setJobs] = React.useState<JobType[]>([]);
@@ -165,6 +171,9 @@ export default function App() {
   // Resume Upload state for job application modal
   const [applyResumeFile, setApplyResumeFile] = React.useState<File | null>(null);
   const [applyResumeName, setApplyResumeName] = React.useState<string>("");
+  const [applySubmitting, setApplySubmitting] = React.useState(false);
+  const [applyError, setApplyError] = React.useState("");
+  const [applyCoverNote, setApplyCoverNote] = React.useState("");
 
   // ATS Score Dashboard State
   const [atsResumeText, setAtsResumeText] = React.useState<string>(
@@ -198,6 +207,23 @@ export default function App() {
     },
   ]);
   const [aiLoading, setAiLoading] = React.useState(false);
+
+  // Detect password reset links
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tokenFromUrl = params.get("token");
+    const emailFromUrl = params.get("email");
+
+    if (tokenFromUrl && emailFromUrl) {
+      setResetToken(tokenFromUrl);
+      setResetEmail(emailFromUrl);
+      setPasswordMode("reset");
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      setUser(null);
+      setToken("");
+    }
+  }, []);
 
   // Restore session from localStorage
   React.useEffect(() => {
@@ -241,6 +267,79 @@ export default function App() {
   React.useEffect(() => {
     fetchJobs();
   }, [fetchJobs]);
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+    setPasswordNotice("");
+    setAuthLoading(true);
+
+    try {
+      const res = await fetch(`${API_URL}/api/auth/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: authForm.email }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setAuthError(data.message || "Could not process the request.");
+        return;
+      }
+
+      setPasswordNotice(data.message || "If your account exists, a reset link has been sent.");
+    } catch {
+      setAuthError("Could not reach the server. Please try again.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+    setPasswordNotice("");
+
+    if (newPassword.length < 8) {
+      setAuthError("Password must contain at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setAuthError("Passwords do not match.");
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: resetEmail,
+          token: resetToken,
+          newPassword,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setAuthError(data.message || "Password reset failed.");
+        return;
+      }
+
+      setPasswordNotice("Password updated. You can now sign in.");
+      setPasswordMode("none");
+      setAuthMode("login");
+      setAuthForm((prev) => ({ ...prev, email: resetEmail, password: "" }));
+      setNewPassword("");
+      setConfirmNewPassword("");
+      window.history.replaceState({}, "", window.location.pathname);
+    } catch {
+      setAuthError("Could not reach the server. Please try again.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
   // Handle Login & Registration
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -290,26 +389,7 @@ export default function App() {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
   };
-
-  // Demo Login Quick-Switcher
-  const quickDemoLogin = (role: "candidate" | "employer") => {
-    const demoUser: UserType = role === "employer" 
-      ? { id: "employer-demo", name: "Acme Hiring Admin", email: "admin@acme.com", role: "employer" }
-      : { id: "candidate-demo", name: "Shagun Mehta", email: "shagun@example.com", role: "candidate" };
-
-    setUser(demoUser);
-    setToken("demo-token-123");
-    localStorage.setItem("token", "demo-token-123");
-    localStorage.setItem("user", JSON.stringify(demoUser));
-
-    if (role === "employer") {
-      setActiveTab("manage");
-    } else {
-      setActiveTab("explore");
-    }
-  };
-
-  // Handle ATS Analysis calculation
+// Handle ATS Analysis calculation
   const handleAnalyzeATS = async () => {
     if (!atsResumeText.trim()) return;
     setAtsLoading(true);
@@ -365,11 +445,24 @@ export default function App() {
   };
 
   const handleApplyResumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setApplyResumeFile(file);
-      setApplyResumeName(file.name);
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setApplyError("Only PDF resumes are allowed.");
+      e.target.value = "";
+      return;
     }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setApplyError("Resume must be 5MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+
+    setApplyError("");
+    setApplyResumeFile(file);
+    setApplyResumeName(file.name);
   };
 
   const handleAtsFileUpload = async (
@@ -574,27 +667,6 @@ export default function App() {
                 </div>
               </div>
             </div>
-
-            {/* Quick Demo Switcher */}
-            <div className="mt-8 pt-6 border-t border-[#222432] space-y-2">
-              <p className="text-[11px] text-gray-400 font-semibold uppercase tracking-wider">Quick Demo 1-Click Sign In:</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => quickDemoLogin("candidate")}
-                  className="px-3 py-2 bg-purple-950/70 hover:bg-purple-900/80 border border-purple-500/40 text-purple-200 text-xs font-semibold rounded-xl transition-all"
-                >
-                  👤 Enter as Candidate
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickDemoLogin("employer")}
-                  className="px-3 py-2 bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/40 text-indigo-200 text-xs font-semibold rounded-xl transition-all"
-                >
-                  👔 Enter as Employer / Admin
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Right Form Component */}
@@ -633,6 +705,62 @@ export default function App() {
                 </div>
               )}
 
+              {passwordNotice && (
+                <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs">
+                  {passwordNotice}
+                </div>
+              )}
+
+              {passwordMode === "forgot" && (
+                <form onSubmit={handleForgotPassword} className="space-y-4">
+                  <h3 className="text-lg font-bold text-white">Forgot Password?</h3>
+                  <p className="text-xs text-gray-400">Enter your registered email address to request a reset link.</p>
+                  <input
+                    required
+                    type="email"
+                    value={authForm.email}
+                    onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                    placeholder="you@example.com"
+                    className="w-full px-4 py-3 rounded-xl bg-[#161826] border border-[#26283b] text-sm text-white"
+                  />
+                  <button type="submit" disabled={authLoading} className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-sm rounded-xl disabled:opacity-50">
+                    {authLoading ? "Sending..." : "Send Reset Link"}
+                  </button>
+                  <button type="button" onClick={() => { setPasswordMode("none"); setAuthError(""); setPasswordNotice(""); }} className="w-full text-xs text-purple-300 hover:text-white">
+                    Back to Sign In
+                  </button>
+                </form>
+              )}
+
+              {passwordMode === "reset" && (
+                <form onSubmit={handleResetPassword} className="space-y-4">
+                  <h3 className="text-lg font-bold text-white">Create New Password</h3>
+                  <p className="text-xs text-gray-400">Resetting password for {resetEmail}</p>
+                  <input
+                    required
+                    minLength={8}
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="New password (minimum 8 characters)"
+                    className="w-full px-4 py-3 rounded-xl bg-[#161826] border border-[#26283b] text-sm text-white"
+                  />
+                  <input
+                    required
+                    minLength={8}
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    className="w-full px-4 py-3 rounded-xl bg-[#161826] border border-[#26283b] text-sm text-white"
+                  />
+                  <button type="submit" disabled={authLoading} className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-sm rounded-xl disabled:opacity-50">
+                    {authLoading ? "Updating..." : "Update Password"}
+                  </button>
+                </form>
+              )}
+
+              {passwordMode === "none" && (
               <form onSubmit={handleAuthSubmit} className="space-y-4">
                 {authMode === "register" && (
                   <>
@@ -714,6 +842,18 @@ export default function App() {
                   </div>
                 </div>
 
+                {authMode === "login" && (
+                  <div className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => { setPasswordMode("forgot"); setAuthError(""); setPasswordNotice(""); }}
+                      className="text-xs text-purple-300 hover:text-white"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={authLoading}
@@ -722,6 +862,7 @@ export default function App() {
                   {authLoading ? "Authenticating..." : authMode === "login" ? "Sign In & Launch Portal" : "Create Account & Start"}
                 </button>
               </form>
+              )}
             </div>
           </div>
         </div>
@@ -1630,92 +1771,147 @@ export default function App() {
                 </div>
 
                 <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    setShowApplySuccess(true);
-                  }}
-                  className="space-y-4"
-                >
-                  <div>
-                    <label className="block text-xs font-medium text-gray-300 mb-1">Full Name</label>
-                    <input
-                      required
-                      type="text"
-                      defaultValue={user ? user.name : "Shagun Mehta"}
-                      placeholder="Shagun Mehta"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
-                    />
-                  </div>
+  onSubmit={async (e) => {
+    e.preventDefault();
+    if (!token || !selectedJob) {
+      setApplyError("Please sign in with a candidate account before applying.");
+      return;
+    }
 
-                  <div>
-                    <label className="block text-xs font-medium text-gray-300 mb-1">Email Address</label>
-                    <input
-                      required
-                      type="email"
-                      defaultValue={user ? user.email : "shagun@example.com"}
-                      placeholder="shagun@example.com"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
-                    />
-                  </div>
+    if (!applyResumeFile) {
+      setApplyError("Please upload your PDF resume before applying.");
+      return;
+    }
 
-                  {/* Resume PDF File Upload Box */}
-                  <div>
-                    <label className="block text-xs font-semibold text-purple-300 mb-1 flex items-center justify-between">
-                      <span>Upload Resume (PDF)</span>
-                      <span className="text-[10px] text-gray-400 font-normal">Max 5MB</span>
-                    </label>
+    setApplySubmitting(true);
+    setApplyError("");
 
-                    <div className="relative border-2 border-dashed border-[#2d2f45] hover:border-purple-500/60 rounded-2xl p-4 bg-[#181a26] text-center transition-all">
-                      {applyResumeName ? (
-                        <div className="flex items-center justify-between bg-purple-950/60 border border-purple-500/30 p-2.5 rounded-xl text-xs text-purple-200">
-                          <div className="flex items-center space-x-2 truncate">
-                            <FileText className="w-4 h-4 text-purple-400 flex-shrink-0" />
-                            <span className="truncate">{applyResumeName}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setApplyResumeFile(null);
-                              setApplyResumeName("");
-                            }}
-                            className="text-gray-400 hover:text-white ml-2"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <label className="cursor-pointer flex flex-col items-center space-y-1">
-                          <Upload className="w-6 h-6 text-purple-400" />
-                          <span className="text-xs text-gray-300 font-medium">Click to upload your PDF resume</span>
-                          <span className="text-[10px] text-gray-500">Supported formats: .pdf, .doc</span>
-                          <input
-                            type="file"
-                            accept=".pdf,.doc,.docx"
-                            onChange={handleApplyResumeChange}
-                            className="hidden"
-                          />
-                        </label>
-                      )}
-                    </div>
-                  </div>
+    try {
+      if (applyResumeFile) {
+        const formData = new FormData();
+        formData.append("resume", applyResumeFile);
 
-                  <div>
-                    <label className="block text-xs font-medium text-gray-300 mb-1">Cover Note / Highlights</label>
-                    <textarea
-                      rows={3}
-                      placeholder="Briefly state why you are a great fit..."
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
-                    />
-                  </div>
+        const uploadResponse = await fetch(`${API_URL}/api/users/candidate-profile/resume`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        });
 
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-medium text-sm rounded-xl shadow-lg shadow-purple-600/30 hover:from-purple-500 hover:to-indigo-500 transition-all flex items-center justify-center space-x-2"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>Submit Application with Resume</span>
-                  </button>
-                </form>
+        const uploadData = await uploadResponse.json().catch(() => ({}));
+        if (!uploadResponse.ok) {
+          throw new Error(uploadData.message || "Resume upload failed.");
+        }
+      }
+
+      const applicationResponse = await fetch(`${API_URL}/api/applications/${selectedJob._id}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ coverNote: applyCoverNote }),
+      });
+
+      const applicationData = await applicationResponse.json().catch(() => ({}));
+      if (!applicationResponse.ok) {
+        throw new Error(applicationData.message || "Application submission failed.");
+      }
+
+      setShowApplySuccess(true);
+    } catch (error) {
+      setApplyError(error instanceof Error ? error.message : "Something went wrong.");
+    } finally {
+      setApplySubmitting(false);
+    }
+  }}
+  className="space-y-4"
+>
+  <div>
+    <label className="block text-xs font-medium text-gray-300 mb-1">Full Name</label>
+    <input
+      required
+      type="text"
+      defaultValue={user ? user.name : ""}
+      placeholder="Your full name"
+      className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
+    />
+  </div>
+
+  <div>
+    <label className="block text-xs font-medium text-gray-300 mb-1">Email Address</label>
+    <input
+      required
+      type="email"
+      defaultValue={user ? user.email : ""}
+      placeholder="Your email address"
+      className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
+    />
+  </div>
+
+  <div>
+    <label className="block text-xs font-semibold text-purple-300 mb-1 flex items-center justify-between">
+      <span>Upload Resume (PDF)</span>
+      <span className="text-[10px] text-gray-400 font-normal">Max 5MB</span>
+    </label>
+
+    <div className="relative border-2 border-dashed border-[#2d2f45] hover:border-purple-500/60 rounded-2xl p-4 bg-[#181a26] text-center transition-all">
+      {applyResumeName ? (
+        <div className="flex items-center justify-between bg-purple-950/60 border border-purple-500/30 p-2.5 rounded-xl text-xs text-purple-200">
+          <div className="flex items-center space-x-2 truncate">
+            <FileText className="w-4 h-4 text-purple-400 flex-shrink-0" />
+            <span className="truncate">{applyResumeName}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setApplyResumeFile(null);
+              setApplyResumeName("");
+            }}
+            className="text-gray-400 hover:text-white ml-2"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      ) : (
+        <label className="cursor-pointer flex flex-col items-center space-y-1">
+          <Upload className="w-6 h-6 text-purple-400" />
+          <span className="text-xs text-gray-300 font-medium">Click to upload your PDF resume</span>
+          <span className="text-[10px] text-gray-500">PDF only, maximum 5MB</span>
+          <input
+            type="file"
+            accept=".pdf,application/pdf"
+            onChange={handleApplyResumeChange}
+            className="hidden"
+          />
+        </label>
+      )}
+    </div>
+  </div>
+
+  <div>
+    <label className="block text-xs font-medium text-gray-300 mb-1">Cover Note / Highlights</label>
+    <textarea
+      rows={3}
+      value={applyCoverNote}
+      onChange={(e) => setApplyCoverNote(e.target.value)}
+      placeholder="Briefly state why you are a great fit..."
+      className="w-full px-3.5 py-2 rounded-xl bg-[#1c1e2a] border border-[#2d2f40] text-sm text-white focus:outline-none focus:border-purple-500"
+    />
+  </div>
+
+  {applyError && (
+    <p className="text-sm text-red-400" role="alert">{applyError}</p>
+  )}
+
+  <button
+    type="submit"
+    disabled={applySubmitting}
+    className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-medium text-sm rounded-xl shadow-lg shadow-purple-600/30 hover:from-purple-500 hover:to-indigo-500 transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed"
+  >
+    <Send className="w-4 h-4" />
+    <span>{applySubmitting ? "Submitting..." : "Submit Application with Resume"}</span>
+  </button>
+</form>
               </>
             )}
           </motion.div>
@@ -1839,6 +2035,12 @@ export default function App() {
     </div>
   );
 }
+
+
+
+
+
+
 
 
 
