@@ -44,7 +44,7 @@ import { Card } from "@/components/ui/card";
 import { Spotlight } from "@/components/ui/spotlight";
 import { PromptInputBox } from "@/components/ui/ai-prompt-box";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = import.meta.env.VITE_API_URL || "https://job-portal-3bai.onrender.com";
 
 async function extractPdfText(file: File): Promise<string> {
   const pdfjsLib = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -2035,6 +2035,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
